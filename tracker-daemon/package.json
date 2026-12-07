@@ -1,0 +1,11 @@
+{
+  "name": "daypulse-tracker-daemon",
+  "version": "1.0.0",
+  "description": "Local macOS activity tracker daemon, API server, and Google Drive sync engine for DayPulse",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  }
+}

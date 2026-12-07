@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "DayPulse Activity Tracker",
+  "version": "1.0.0",
+  "description": "Replaces ActivityWatch Chrome extension: privately tracks active browser tabs locally and aligns them with your DayPulse schedule & mood log.",
+  "permissions": ["tabs", "idle", "alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:43210/*", "http://localhost:43210/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "DayPulse Activity Tracker"
+  }
+}

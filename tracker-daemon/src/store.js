@@ -1,0 +1,279 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createSeedData } from './seedData.js';
+import { categorizeActivity, extractDomain } from './categorizer.js';
+import { exportToMarkdown } from './markdownExporter.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.resolve(__dirname, '../data');
+const DATA_FILE = path.join(DATA_DIR, 'daypulse-data.json');
+const MARKDOWN_FILE = path.join(DATA_DIR, 'Daily Activity & Habit Log.md');
+
+export function getLocalDateString(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getLocalTimeString(date = new Date()) {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export class DayPulseStore {
+  constructor() {
+    this.data = null;
+    this.lastBrowserHeartbeatAt = 0;
+    this.currentActivity = null;
+    this.saveTimer = null;
+    this.load();
+  }
+
+  load() {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(DATA_FILE)) {
+      try {
+        const raw = fs.readFileSync(DATA_FILE, 'utf8');
+        this.data = JSON.parse(raw);
+      } catch (err) {
+        console.error('[DayPulse] Failed to parse data file, falling back to seed:', err.message);
+        this.data = createSeedData();
+      }
+    } else {
+      this.data = createSeedData();
+      this.saveNow();
+    }
+    this.ensureDay(getLocalDateString());
+  }
+
+  ensureDay(dateStr) {
+    if (!this.data.days) this.data.days = {};
+    if (!this.data.days[dateStr]) {
+      this.data.days[dateStr] = {
+        date: dateStr,
+        status: 'in_progress',
+        primaryTopic: '',
+        wakeTime: '',
+        firstFocusTime: '',
+        metrics: {
+          jobApplications: 0,
+          sqlProblems: 0,
+          sqlNote: '',
+          dsaProblems: 0,
+          dsaSolvedList: [],
+          outreachAdmin: 0,
+          outreachNote: '',
+          habitsNote: ''
+        },
+        habitsCompleted: [],
+        checkIns: [],
+        activityEvents: []
+      };
+    }
+    return this.data.days[dateStr];
+  }
+
+  scheduleSave() {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.saveNow();
+    }, 1000);
+  }
+
+  saveNow() {
+    this.data.updatedAt = new Date().toISOString();
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const jsonStr = JSON.stringify(this.data, null, 2);
+    const mdStr = exportToMarkdown(this.data);
+    fs.writeFileSync(DATA_FILE, jsonStr, 'utf8');
+    fs.writeFileSync(MARKDOWN_FILE, mdStr, 'utf8');
+
+    // Also mirror to local Google Drive Desktop folder if configured
+    const mirrorPath = this.data.syncConfig?.localDriveMirrorPath;
+    if (mirrorPath && fs.existsSync(mirrorPath)) {
+      try {
+        fs.writeFileSync(path.join(mirrorPath, 'daypulse-data.json'), jsonStr, 'utf8');
+        fs.writeFileSync(path.join(mirrorPath, 'Daily Activity & Habit Log.md'), mdStr, 'utf8');
+        this.data.syncConfig.lastSyncedAt = new Date().toISOString();
+      } catch (err) {
+        console.error('[DayPulse] Failed mirroring to local Drive folder:', err.message);
+      }
+    }
+  }
+
+  replaceAll(newData) {
+    this.data = {
+      ...this.data,
+      ...newData,
+      updatedAt: new Date().toISOString()
+    };
+    this.saveNow();
+    return this.data;
+  }
+
+  recordHeartbeat(payload) {
+    const now = new Date();
+    const nowMs = now.getTime();
+    const dateStr = getLocalDateString(now);
+    const day = this.ensureDay(dateStr);
+
+    const source = payload.source || 'macos';
+    const app = payload.app || (source === 'chrome' ? 'Google Chrome' : 'Unknown');
+    const url = payload.url || '';
+    const domain = payload.domain || extractDomain(url);
+    const title = payload.title || domain || app;
+    const intervalSec = Math.max(1, Math.min(60, Number(payload.intervalSec || 5)));
+
+    // If Chrome extension is actively reporting, skip duplicate generic macOS Chrome window polls
+    if (source === 'chrome') {
+      this.lastBrowserHeartbeatAt = nowMs;
+    } else if (
+      source === 'macos' &&
+      !payload.isAfk &&
+      app.toLowerCase().includes('chrome') &&
+      nowMs - this.lastBrowserHeartbeatAt < 15000
+    ) {
+      return this.currentActivity;
+    }
+
+    const category = payload.isAfk
+      ? 'breaks_movement'
+      : categorizeActivity({ app, title, url, domain }, this.data.categoryRules || []);
+
+    this.currentActivity = {
+      source,
+      app,
+      title,
+      url,
+      domain,
+      category,
+      timestamp: now.toISOString()
+    };
+
+    const events = day.activityEvents || (day.activityEvents = []);
+    const last = events[events.length - 1];
+    const nowIso = now.toISOString();
+
+    if (last) {
+      const lastEndMs = new Date(last.endTime).getTime();
+      const gapSec = (nowMs - lastEndMs) / 1000;
+      const sameTarget =
+        last.source === source &&
+        last.app === app &&
+        last.category === category &&
+        (domain ? last.domain === domain : last.title === title);
+
+      if (sameTarget && gapSec >= -5 && gapSec <= 45) {
+        last.endTime = nowIso;
+        last.title = title;
+        if (url) last.url = url;
+        last.durationSec = Math.max(
+          intervalSec,
+          Math.round((nowMs - new Date(last.startTime).getTime()) / 1000)
+        );
+        this.scheduleSave();
+        return this.currentActivity;
+      }
+    }
+
+    events.push({
+      id: `act-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      source,
+      app,
+      title,
+      url,
+      domain,
+      category,
+      startTime: new Date(nowMs - intervalSec * 1000).toISOString(),
+      endTime: nowIso,
+      durationSec: intervalSec
+    });
+
+    this.scheduleSave();
+    return this.currentActivity;
+  }
+
+  addCheckIn({ date, startTime, endTime = '', mood = 'neutral', moodTags, energy = 3, category = 'other', note = '' }) {
+    const dateStr = date || getLocalDateString();
+    const day = this.ensureDay(dateStr);
+    const entry = {
+      id: `ci-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      startTime: startTime || getLocalTimeString(),
+      endTime: endTime || '',
+      mood,
+      moodTags: Array.isArray(moodTags) && moodTags.length > 0 ? moodTags : [mood],
+      energy: Number(energy) || 3,
+      category,
+      note: note.trim()
+    };
+    day.checkIns.push(entry);
+    day.checkIns.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+    this.saveNow();
+    return entry;
+  }
+
+  incrementMetric({ date, metric, delta = 1 }) {
+    const dateStr = date || getLocalDateString();
+    const day = this.ensureDay(dateStr);
+    if (!day.metrics) day.metrics = {};
+    const current = Number(day.metrics[metric] || 0);
+    day.metrics[metric] = Math.max(0, current + Number(delta));
+    this.saveNow();
+    return day.metrics;
+  }
+
+  addTodo({ title, list = 'today', category = 'other', priority = 'medium', notes = '' }) {
+    const todo = {
+      id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title.trim(),
+      list,
+      category,
+      priority,
+      completed: false,
+      notes,
+      createdAt: new Date().toISOString()
+    };
+    this.data.todos = [todo, ...(this.data.todos || [])];
+    this.saveNow();
+    return todo;
+  }
+
+  getTodaySummary(dateStr = getLocalDateString()) {
+    const day = this.ensureDay(dateStr);
+    const totalsByCategory = {};
+    let focusSec = 0;
+    let distractionSec = 0;
+    const productiveCategories = new Set(
+      (this.data.categoryRules || []).filter((r) => r.productive).map((r) => r.category)
+    );
+
+    for (const ev of day.activityEvents || []) {
+      const sec = Number(ev.durationSec || 0);
+      totalsByCategory[ev.category] = (totalsByCategory[ev.category] || 0) + sec;
+      if (productiveCategories.has(ev.category)) focusSec += sec;
+      if (ev.category === 'distraction') distractionSec += sec;
+    }
+
+    return {
+      date: dateStr,
+      primaryTopic: day.primaryTopic || '',
+      metrics: day.metrics || {},
+      habitsCompleted: day.habitsCompleted || [],
+      checkInsCount: (day.checkIns || []).length,
+      lastCheckIn: day.checkIns?.length ? day.checkIns[day.checkIns.length - 1] : null,
+      focusMinutes: Math.round(focusSec / 60),
+      distractionMinutes: Math.round(distractionSec / 60),
+      totalsByCategory,
+      currentActivity: this.currentActivity,
+      dailyTargets: this.data.goals?.dailyTargets || {}
+    };
+  }
+
+  getMarkdown() {
+    return exportToMarkdown(this.data);
+  }
+}

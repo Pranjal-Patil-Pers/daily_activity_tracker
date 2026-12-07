@@ -1,0 +1,240 @@
+import React, { useState } from 'react';
+import { X, Cloud, Download, Upload, Save } from 'lucide-react';
+
+export default function SettingsModal({ data, onSaveData, onClose, onDrivePush, onDrivePull, driveBusy }) {
+  const [goals, setGoals] = useState(data.goals || {});
+  const [syncConfig, setSyncConfig] = useState(data.syncConfig || {});
+  const [habitsText, setHabitsText] = useState((data.goals?.defaultHabits || []).join('\n'));
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    const cleanedHabits = habitsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    onSaveData({
+      ...data,
+      goals: {
+        ...goals,
+        defaultHabits: cleanedHabits
+      },
+      syncConfig
+    });
+    onClose();
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'daypulse-data.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (parsed && parsed.days) {
+          onSaveData(parsed);
+          onClose();
+        }
+      } catch {
+        alert('Invalid DayPulse JSON file.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const targets = goals.dailyTargets || {};
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-[#131722] border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between p-5 border-b border-slate-800">
+          <h2 className="text-base font-semibold text-white">Settings, Goals & Google Drive Sync</h2>
+          <button onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSave} className="p-5 space-y-6">
+          {/* Google Drive Sync */}
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+              <Cloud className="w-4 h-4" />
+              Google Drive Sync (Multi-Device Storage)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Google OAuth Client ID (Web PWA)</label>
+                <input
+                  type="text"
+                  value={syncConfig.googleClientId || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, googleClientId: e.target.value })}
+                  placeholder="xxxxx.apps.googleusercontent.com"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Google Drive Folder Name</label>
+                <input
+                  type="text"
+                  value={syncConfig.driveFolderName || 'DayPulse Activity Tracker'}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, driveFolderName: e.target.value })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Existing Markdown File ID (Optional)</label>
+                <input
+                  type="text"
+                  value={syncConfig.driveMarkdownFileId || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, driveMarkdownFileId: e.target.value })}
+                  placeholder="Optional existing Google Drive file ID"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Mac Local Google Drive Mirror Path (Optional)</label>
+                <input
+                  type="text"
+                  value={syncConfig.localDriveMirrorPath || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, localDriveMirrorPath: e.target.value })}
+                  placeholder="/Users/<you>/Library/CloudStorage/GoogleDrive-..."
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={onDrivePush}
+                className="inline-flex items-center gap-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                Push to Google Drive Now
+              </button>
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={onDrivePull}
+                className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Pull from Google Drive
+              </button>
+            </div>
+          </section>
+
+          {/* Daily Goals & Schedule Targets */}
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+              Daily Goals & Schedule Anchors
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Wake Target</label>
+                <input
+                  type="time"
+                  value={goals.wakeTarget || '06:00'}
+                  onChange={(e) => setGoals({ ...goals, wakeTarget: e.target.value })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Focus Start Target</label>
+                <input
+                  type="time"
+                  value={goals.startFocusTarget || '07:30'}
+                  onChange={(e) => setGoals({ ...goals, startFocusTarget: e.target.value })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Job Apps / Day</label>
+                <input
+                  type="number"
+                  value={targets.jobApplications ?? 10}
+                  onChange={(e) => setGoals({ ...goals, dailyTargets: { ...targets, jobApplications: Number(e.target.value) } })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">SQL Problems / Day</label>
+                <input
+                  type="number"
+                  value={targets.sqlProblems ?? 3}
+                  onChange={(e) => setGoals({ ...goals, dailyTargets: { ...targets, sqlProblems: Number(e.target.value) } })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">DSA Problems / Day</label>
+                <input
+                  type="number"
+                  value={targets.dsaProblems ?? 2}
+                  onChange={(e) => setGoals({ ...goals, dailyTargets: { ...targets, dsaProblems: Number(e.target.value) } })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Focus Goal (mins)</label>
+                <input
+                  type="number"
+                  value={targets.focusMinutes ?? 240}
+                  onChange={(e) => setGoals({ ...goals, dailyTargets: { ...targets, focusMinutes: Number(e.target.value) } })}
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Habits */}
+          <section className="space-y-2">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Daily Habits Checklist (one per line)
+            </label>
+            <textarea
+              rows={4}
+              value={habitsText}
+              onChange={(e) => setHabitsText(e.target.value)}
+              className="w-full bg-[#0b0d14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200"
+            />
+          </section>
+
+          {/* Backup & Save */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="inline-flex items-center gap-1.5 bg-[#0b0d14] border border-slate-700 text-xs text-slate-300 px-3 py-1.5 rounded-lg cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Export JSON
+              </button>
+              <label className="inline-flex items-center gap-1.5 bg-[#0b0d14] border border-slate-700 text-xs text-slate-300 px-3 py-1.5 rounded-lg cursor-pointer">
+                <Upload className="w-3.5 h-3.5" /> Import JSON
+                <input type="file" accept="application/json" onChange={handleImportJson} className="hidden" />
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-xl cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              Save Settings
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

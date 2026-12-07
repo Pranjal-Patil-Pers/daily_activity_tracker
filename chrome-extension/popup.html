@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DayPulse Tracker</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <h1>DayPulse</h1>
+      </div>
+      <button id="togglePause" class="pill-btn">Pause</button>
+    </header>
+
+    <section class="card" id="currentCard">
+      <div class="label">Currently Tracking</div>
+      <div class="site-title" id="currentTitle">Connecting to local daemon...</div>
+      <div class="meta-row">
+        <span class="badge" id="currentCategory">—</span>
+        <span class="muted" id="currentDomain"></span>
+      </div>
+    </section>
+
+    <section class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-val focus" id="focusMins">0m</div>
+        <div class="stat-lbl">Focus</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val distraction" id="distractionMins">0m</div>
+        <div class="stat-lbl">Distraction</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val accent" id="jobApps">0</div>
+        <div class="stat-lbl">Job Apps</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label">Quick Check-In</div>
+      <div class="mood-row" id="moodRow">
+        <button class="mood-chip active" data-mood="focused">Focused</button>
+        <button class="mood-chip" data-mood="good">Good</button>
+        <button class="mood-chip" data-mood="heavy-headed">Heavy</button>
+        <button class="mood-chip" data-mood="overwhelmed">Overwhelmed</button>
+        <button class="mood-chip" data-mood="resistance">Resistance</button>
+        <button class="mood-chip" data-mood="distracted">Distracted</button>
+      </div>
+      <textarea id="checkinNote" rows="2" placeholder="What are you working on or feeling right now?"></textarea>
+      <div class="actions-row">
+        <button id="saveCheckin" class="primary-btn">Log Check-In</button>
+        <button id="openDashboard" class="secondary-btn">Dashboard</button>
+      </div>
+      <div id="feedback" class="feedback"></div>
+    </section>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

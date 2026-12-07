@@ -1,0 +1,9 @@
+{
+  "name": "DayPulse Activity & Mood Tracker",
+  "short_name": "DayPulse",
+  "description": "Personal daily activity, schedule, mood, goal alignment, and to-do tracker synced with Google Drive.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0d14",
+  "theme_color": "#6366f1"
+}

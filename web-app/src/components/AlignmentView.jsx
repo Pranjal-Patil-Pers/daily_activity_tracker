@@ -1,0 +1,354 @@
+import React, { useMemo } from 'react';
+import { Activity, Monitor, Globe, Sparkles, AlertTriangle, CheckCircle } from 'lucide-react';
+import { CATEGORY_META, MOOD_OPTIONS, formatMinutes } from '../data/defaultSeed.js';
+
+function timeStrToMinutes(t) {
+  if (!t) return null;
+  const [h, m] = t.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function isoToMinutes(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+const DAY_START_MIN = 6 * 60; // 06:00
+const DAY_END_MIN = 23 * 60;  // 23:00
+const DAY_SPAN_MIN = DAY_END_MIN - DAY_START_MIN;
+
+function pctOffset(mins) {
+  return Math.max(0, Math.min(100, ((mins - DAY_START_MIN) / DAY_SPAN_MIN) * 100));
+}
+
+export default function AlignmentView({ data, selectedDate, daemonHealth }) {
+  const day = data.days[selectedDate];
+  const schedule = data.goals?.scheduleTemplate || [];
+  const events = day.activityEvents || [];
+  const checkIns = day.checkIns || [];
+
+  const stats = useMemo(() => {
+    const byCategory = {};
+    const byTarget = {};
+    let focusSec = 0;
+    let distractionSec = 0;
+    let totalTrackedSec = 0;
+
+    for (const ev of events) {
+      const sec = Number(ev.durationSec || 0);
+      totalTrackedSec += sec;
+      byCategory[ev.category] = (byCategory[ev.category] || 0) + sec;
+      const meta = CATEGORY_META[ev.category] || CATEGORY_META.other;
+      if (meta.productive) focusSec += sec;
+      if (ev.category === 'distraction') distractionSec += sec;
+
+      const key = ev.domain || ev.app || 'Unknown';
+      if (!byTarget[key]) {
+        byTarget[key] = { key, app: ev.app, domain: ev.domain, category: ev.category, durationSec: 0 };
+      }
+      byTarget[key].durationSec += sec;
+    }
+
+    const topTargets = Object.values(byTarget)
+      .sort((a, b) => b.durationSec - a.durationSec)
+      .slice(0, 8);
+
+    const activeNonBreak = focusSec + distractionSec;
+    const focusScore = activeNonBreak > 0 ? Math.round((focusSec / activeNonBreak) * 100) : 0;
+
+    return {
+      byCategory,
+      topTargets,
+      focusMins: Math.round(focusSec / 60),
+      distractionMins: Math.round(distractionSec / 60),
+      totalTrackedMins: Math.round(totalTrackedSec / 60),
+      focusScore
+    };
+  }, [events]);
+
+  // Align check-ins with overlapping tracked activity
+  const alignedPairs = useMemo(() => {
+    return checkIns.map((ci) => {
+      const startM = timeStrToMinutes(ci.startTime);
+      const endM = timeStrToMinutes(ci.endTime) || (startM !== null ? startM + 45 : null);
+      const overlapping = events.filter((ev) => {
+        const es = isoToMinutes(ev.startTime);
+        const ee = isoToMinutes(ev.endTime);
+        if (es === null || ee === null || startM === null || endM === null) return false;
+        return Math.max(startM, es) < Math.min(endM, ee);
+      });
+      const focusOverlap = overlapping
+        .filter((e) => CATEGORY_META[e.category]?.productive)
+        .reduce((s, e) => s + Number(e.durationSec || 0), 0);
+      const distractOverlap = overlapping
+        .filter((e) => e.category === 'distraction')
+        .reduce((s, e) => s + Number(e.durationSec || 0), 0);
+      return {
+        ci,
+        overlapping,
+        focusMins: Math.round(focusOverlap / 60),
+        distractMins: Math.round(distractOverlap / 60)
+      };
+    });
+  }, [checkIns, events]);
+
+  const hours = [6, 8, 10, 12, 14, 16, 18, 20, 22];
+
+  return (
+    <div className="space-y-6">
+      {/* Live Tracker Status + Summary KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1 flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            Live Auto-Tracker
+          </div>
+          {daemonHealth?.currentActivity ? (
+            <>
+              <div className="text-sm font-semibold text-white truncate">
+                {daemonHealth.currentActivity.domain || daemonHealth.currentActivity.app}
+              </div>
+              <div className="text-xs text-slate-400 truncate mt-0.5">
+                {daemonHealth.currentActivity.title}
+              </div>
+            </>
+          ) : (
+            <div className="text-sm text-slate-400">
+              {daemonHealth ? 'Active (waiting for window)' : 'Local Mac daemon offline'}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Focus Time (Tracked)</div>
+          <div className="text-2xl font-bold text-emerald-400">{formatMinutes(stats.focusMins)}</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            Goal: {formatMinutes(data.goals?.dailyTargets?.focusMinutes || 240)}
+          </div>
+        </div>
+
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Distraction / Media</div>
+          <div className="text-2xl font-bold text-rose-400">{formatMinutes(stats.distractionMins)}</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            Budget: {formatMinutes(data.goals?.dailyTargets?.maxDistractionMinutes || 60)}
+          </div>
+        </div>
+
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
+          <div className="text-xs text-slate-400 mb-1">Focus Alignment Score</div>
+          <div className="text-2xl font-bold text-indigo-400">{stats.focusScore}%</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            Productive / (Productive + Distraction)
+          </div>
+        </div>
+      </div>
+
+      {/* 3-Track Aligned Day Timeline */}
+      <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-white">
+              Schedule vs. Manual Check-Ins vs. Auto-Tracked Activity ({selectedDate})
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              See exactly how your planned schedule, emotional state, and actual Mac/Chrome usage line up hour by hour.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            {Object.entries(CATEGORY_META).slice(0, 6).map(([k, meta]) => (
+              <span key={k} className="inline-flex items-center gap-1.5 text-slate-300">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: meta.color }} />
+                {meta.label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Hour Axis */}
+        <div className="relative h-5 border-b border-slate-800">
+          {hours.map((h) => (
+            <span
+              key={h}
+              style={{ left: `${pctOffset(h * 60)}%` }}
+              className="absolute -translate-x-1/2 text-[10px] font-mono text-slate-500"
+            >
+              {String(h).padStart(2, '0')}:00
+            </span>
+          ))}
+        </div>
+
+        {/* Track 1: Planned Schedule */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-medium text-slate-400">1. Planned Schedule</div>
+          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+            {schedule.map((block) => {
+              const s = timeStrToMinutes(block.start);
+              const e = timeStrToMinutes(block.end);
+              if (s === null || e === null) return null;
+              const left = pctOffset(s);
+              const width = Math.max(1.5, pctOffset(e) - left);
+              const color = CATEGORY_META[block.category]?.color || '#64748b';
+              return (
+                <div
+                  key={block.id}
+                  title={`${block.start}–${block.end}: ${block.title}`}
+                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: `${color}30`, borderColor: color }}
+                  className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center overflow-hidden"
+                >
+                  <span className="text-[10px] text-slate-100 truncate">{block.title}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Track 2: Manual Check-Ins & Mood */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-medium text-slate-400">2. Manual Check-Ins & Mood</div>
+          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+            {checkIns.map((ci) => {
+              const s = timeStrToMinutes(ci.startTime);
+              const e = timeStrToMinutes(ci.endTime) || (s !== null ? s + 30 : null);
+              if (s === null || e === null) return null;
+              const left = pctOffset(s);
+              const width = Math.max(2, pctOffset(e) - left);
+              const moodObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
+              return (
+                <div
+                  key={ci.id}
+                  title={`${ci.startTime}${ci.endTime ? `–${ci.endTime}` : ''} [${moodObj.label}]: ${ci.note}`}
+                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: moodObj.bg, borderColor: moodObj.color }}
+                  className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center gap-1 overflow-hidden"
+                >
+                  <span className="text-[10px]">{moodObj.emoji}</span>
+                  <span className="text-[10px] text-slate-100 truncate">{moodObj.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Track 3: Auto-Tracked Mac & Chrome Activity */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Mac & Chrome Activity</div>
+          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+            {events.map((ev) => {
+              const s = isoToMinutes(ev.startTime);
+              const e = isoToMinutes(ev.endTime);
+              if (s === null || e === null) return null;
+              const left = pctOffset(s);
+              const width = Math.max(0.8, pctOffset(e) - left);
+              const color = CATEGORY_META[ev.category]?.color || '#64748b';
+              return (
+                <div
+                  key={ev.id}
+                  title={`${ev.app} — ${ev.title} (${formatMinutes(ev.durationSec / 60)})`}
+                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color }}
+                  className="absolute top-1.5 bottom-1.5 rounded-sm opacity-90 hover:opacity-100 transition"
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Grid: Mood-Activity Alignment Cards + Top Apps/Websites */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-indigo-400" />
+            Mood & Auto-Tracker Alignment
+          </h3>
+          {alignedPairs.length === 0 ? (
+            <p className="text-sm text-slate-500">Log check-ins to compare them with your tracked activity.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {alignedPairs.map(({ ci, overlapping, focusMins, distractMins }) => {
+                const moodObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
+                return (
+                  <div key={ci.id} className="bg-[#0b0d14] border border-slate-800 rounded-xl p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-indigo-300">{ci.startTime}{ci.endTime ? `–${ci.endTime}` : ''}</span>
+                        <span style={{ color: moodObj.color }} className="font-medium">
+                          {moodObj.emoji} {moodObj.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {focusMins > 0 && (
+                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                            <CheckCircle className="w-3 h-3" /> {focusMins}m focus
+                          </span>
+                        )}
+                        {distractMins > 0 && (
+                          <span className="inline-flex items-center gap-1 text-rose-400">
+                            <AlertTriangle className="w-3 h-3" /> {distractMins}m distraction
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-300 line-clamp-2">{ci.note}</p>
+                    {overlapping.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {overlapping.slice(0, 4).map((ov) => (
+                          <span key={ov.id} className="text-[10px] bg-slate-800/80 text-slate-300 px-2 py-0.5 rounded-md">
+                            {ov.domain || ov.app} ({formatMinutes(ov.durationSec / 60)})
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-cyan-400" />
+            Top Apps & Websites Tracked
+          </h3>
+          {stats.topTargets.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              No automatic events recorded for {selectedDate} yet. Run `tracker-daemon` and load the Chrome extension to capture live usage.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {stats.topTargets.map((item) => {
+                const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
+                const pct = Math.min(100, Math.round((item.durationSec / Math.max(1, stats.totalTrackedMins * 60)) * 100));
+                return (
+                  <div key={item.key} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {item.domain ? (
+                          <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        ) : (
+                          <Monitor className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        )}
+                        <span className="text-slate-200 font-medium truncate">{item.key}</span>
+                        <span style={{ color: meta.color }} className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded">
+                          {meta.label}
+                        </span>
+                      </div>
+                      <span className="font-mono text-slate-300 shrink-0">
+                        {formatMinutes(item.durationSec / 60)}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: meta.color }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

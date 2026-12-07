@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+web-app/dist/
+web-app/.env
+web-app/.env.local
+macos-widget/.build/
+macos-widget/DayPulseWidget.app/
+tracker-daemon/data/daypulse-data.json
+tracker-daemon/data/Daily Activity & Habit Log.md
