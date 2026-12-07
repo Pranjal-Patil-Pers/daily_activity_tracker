@@ -1,6 +1,6 @@
 # DayPulse — Personal Daily Activity, Schedule & Mood Tracker
 
-A self-owned replacement for ActivityWatch + manual markdown logging, built specifically for tracking daily schedules, job applications, SQL & DSA study progress, emotional check-ins, to-do lists & ideas, and syncing everything to **Google Drive** for multi-device access.
+A self-owned replacement for ActivityWatch + manual markdown logging, built specifically for tracking daily schedules, job applications, SQL & DSA study progress, emotional check-ins, to-do lists & ideas, and syncing everything to cloud for multi-device access.
 
 ## What's Inside
 
