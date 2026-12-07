@@ -65,8 +65,18 @@ export default function App() {
       const [remote, health] = await Promise.all([fetchFromDaemon(), fetchDaemonHealth()]);
       if (!active) return;
       if (remote && remote.days) {
-        setData(remote);
-        saveLocalFallback(remote);
+        // Merge only live activityEvents from daemon so in-progress user edits (todos/check-ins) are never clobbered
+        setData((prev) => {
+          const mergedDays = { ...(prev.days || {}) };
+          for (const [dKey, rDay] of Object.entries(remote.days)) {
+            if (mergedDays[dKey]) {
+              mergedDays[dKey] = { ...mergedDays[dKey], activityEvents: rDay.activityEvents || [] };
+            } else {
+              mergedDays[dKey] = rDay;
+            }
+          }
+          return { ...prev, days: mergedDays };
+        });
       }
       setDaemonHealth(health);
       setDaemonOnline(Boolean(health?.ok));

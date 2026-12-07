@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2, Circle, Plus, Trash2, Lightbulb, Clock, ListTodo, ArrowUpRight
+  CheckCircle2, Circle, Plus, Trash2, Lightbulb, Clock, ListTodo, ArrowUpRight, Pencil, Check, X
 } from 'lucide-react';
 import { CATEGORY_META } from '../data/defaultSeed.js';
 
@@ -16,6 +16,9 @@ export default function TodosView({ data, onUpdateTodos }) {
   const [category, setCategory] = useState('study_sql');
   const [priority, setPriority] = useState('medium');
   const [notes, setNotes] = useState('');
+
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({ title: '', notes: '', category: 'other', priority: 'medium', list: 'today' });
 
   const todos = data.todos || [];
   const filtered = todos.filter((t) => t.list === activeList);
@@ -38,6 +41,36 @@ export default function TodosView({ data, onUpdateTodos }) {
     setNotes('');
   };
 
+  const startEdit = (item) => {
+    setEditingId(item.id);
+    setEditDraft({
+      title: item.title || '',
+      notes: item.notes || '',
+      category: item.category || 'other',
+      priority: item.priority || 'medium',
+      list: item.list || activeList
+    });
+  };
+
+  const saveEdit = (id) => {
+    if (!editDraft.title.trim()) return;
+    onUpdateTodos(
+      todos.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              title: editDraft.title.trim(),
+              notes: editDraft.notes.trim(),
+              category: editDraft.category,
+              priority: editDraft.priority,
+              list: editDraft.list
+            }
+          : t
+      )
+    );
+    setEditingId(null);
+  };
+
   const toggleTodo = (id) => {
     onUpdateTodos(todos.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
   };
@@ -47,6 +80,7 @@ export default function TodosView({ data, onUpdateTodos }) {
   };
 
   const deleteTodo = (id) => {
+    if (editingId === id) setEditingId(null);
     onUpdateTodos(todos.filter((t) => t.id !== id));
   };
 
@@ -61,6 +95,7 @@ export default function TodosView({ data, onUpdateTodos }) {
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveList(tab.id)}
               className={`text-left p-4 rounded-2xl border transition cursor-pointer ${
                 active
@@ -131,7 +166,7 @@ export default function TodosView({ data, onUpdateTodos }) {
             className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-xl transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Add Item
+            Add {activeList === 'ideas' ? 'Idea' : 'Task'}
           </button>
         </div>
       </form>
@@ -144,18 +179,96 @@ export default function TodosView({ data, onUpdateTodos }) {
           </p>
         ) : (
           filtered.map((item) => {
+            const isEditing = editingId === item.id;
             const cat = CATEGORY_META[item.category] || CATEGORY_META.other;
             const prioColors = {
               high: 'text-rose-300 bg-rose-500/15',
               medium: 'text-amber-300 bg-amber-500/15',
               low: 'text-slate-300 bg-slate-700/50'
             };
+
+            if (isEditing) {
+              return (
+                <div
+                  key={item.id}
+                  className="bg-[#0b0d14] border border-indigo-500/50 rounded-xl p-3.5 space-y-2.5"
+                >
+                  <input
+                    type="text"
+                    value={editDraft.title}
+                    onChange={(e) => setEditDraft({ ...editDraft, title: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') saveEdit(item.id);
+                      if (e.key === 'Escape') setEditingId(null);
+                    }}
+                    className="w-full bg-[#131722] border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                    autoFocus
+                  />
+                  <textarea
+                    rows={2}
+                    value={editDraft.notes}
+                    onChange={(e) => setEditDraft({ ...editDraft, notes: e.target.value })}
+                    placeholder="Notes, links, or next steps..."
+                    className="w-full bg-[#131722] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={editDraft.list}
+                        onChange={(e) => setEditDraft({ ...editDraft, list: e.target.value })}
+                        className="bg-[#131722] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
+                      >
+                        <option value="today">Today / Active</option>
+                        <option value="eventually">Eventually</option>
+                        <option value="ideas">Ideas Backlog</option>
+                      </select>
+                      <select
+                        value={editDraft.category}
+                        onChange={(e) => setEditDraft({ ...editDraft, category: e.target.value })}
+                        className="bg-[#131722] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
+                      >
+                        {Object.entries(CATEGORY_META).map(([k, v]) => (
+                          <option key={k} value={k}>{v.label}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={editDraft.priority}
+                        onChange={(e) => setEditDraft({ ...editDraft, priority: e.target.value })}
+                        className="bg-[#131722] border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200"
+                      >
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEdit(item.id)}
+                        className="inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-2.5 py-1 rounded-lg cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" /> Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={item.id}
+                onDoubleClick={() => startEdit(item)}
                 className="group bg-[#0b0d14] border border-slate-800 hover:border-slate-700 rounded-xl p-3.5 flex items-start gap-3 transition"
               >
-                <button onClick={() => toggleTodo(item.id)} className="mt-0.5 cursor-pointer">
+                <button type="button" onClick={() => toggleTodo(item.id)} className="mt-0.5 cursor-pointer">
                   {item.completed ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                   ) : (
@@ -179,6 +292,7 @@ export default function TodosView({ data, onUpdateTodos }) {
                 <div className="flex items-center gap-1.5">
                   {activeList !== 'today' && (
                     <button
+                      type="button"
                       onClick={() => moveTodo(item.id, 'today')}
                       title="Promote to Today"
                       className="text-[11px] inline-flex items-center gap-1 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 px-2 py-1 rounded-lg cursor-pointer"
@@ -187,6 +301,15 @@ export default function TodosView({ data, onUpdateTodos }) {
                     </button>
                   )}
                   <button
+                    type="button"
+                    onClick={() => startEdit(item)}
+                    className="text-slate-400 hover:text-indigo-300 p-1 cursor-pointer"
+                    title="Edit item"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => deleteTodo(item.id)}
                     className="text-slate-500 hover:text-rose-400 p-1 cursor-pointer"
                     title="Delete"
