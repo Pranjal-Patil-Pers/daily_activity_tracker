@@ -62,8 +62,12 @@ export default function App() {
     }
     syncFromDaemon();
     const interval = setInterval(async () => {
-      const health = await fetchDaemonHealth();
+      const [remote, health] = await Promise.all([fetchFromDaemon(), fetchDaemonHealth()]);
       if (!active) return;
+      if (remote && remote.days) {
+        setData(remote);
+        saveLocalFallback(remote);
+      }
       setDaemonHealth(health);
       setDaemonOnline(Boolean(health?.ok));
     }, 10000);

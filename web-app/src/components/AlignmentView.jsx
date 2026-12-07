@@ -53,7 +53,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
 
     const topTargets = Object.values(byTarget)
       .sort((a, b) => b.durationSec - a.durationSec)
-      .slice(0, 8);
+      .slice(0, 15);
 
     const activeNonBreak = focusSec + distractionSec;
     const focusScore = activeNonBreak > 0 ? Math.round((focusSec / activeNonBreak) * 100) : 0;
@@ -233,7 +233,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
 
         {/* Track 3: Auto-Tracked Mac & Chrome Activity */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Mac & Chrome Activity</div>
+          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Mac & Chrome Activity (hover any block for details)</div>
           <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
             {events.map((ev) => {
               const s = isoToMinutes(ev.startTime);
@@ -242,13 +242,19 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
               const left = pctOffset(s);
               const width = Math.max(0.8, pctOffset(e) - left);
               const color = CATEGORY_META[ev.category]?.color || '#64748b';
+              const label = ev.domain || ev.app || 'Active';
+              const durLabel = ev.durationSec < 60 ? `${ev.durationSec}s` : formatMinutes(ev.durationSec / 60);
               return (
                 <div
                   key={ev.id}
-                  title={`${ev.app} — ${ev.title} (${formatMinutes(ev.durationSec / 60)})`}
-                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color }}
-                  className="absolute top-1.5 bottom-1.5 rounded-sm opacity-90 hover:opacity-100 transition"
-                />
+                  title={`${ev.app} — ${ev.title} (${durLabel})`}
+                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: `${color}dd` }}
+                  className="absolute top-1 bottom-1 rounded-md px-1 flex items-center overflow-hidden hover:brightness-110 transition"
+                >
+                  {width >= 3.5 && (
+                    <span className="text-[10px] font-medium text-white truncate">{label}</span>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -336,7 +342,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
                         </span>
                       </div>
                       <span className="font-mono text-slate-300 shrink-0">
-                        {formatMinutes(item.durationSec / 60)}
+                        {item.durationSec < 60 ? `${item.durationSec}s` : formatMinutes(item.durationSec / 60)}
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
