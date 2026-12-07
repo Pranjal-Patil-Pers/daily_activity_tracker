@@ -47,7 +47,7 @@ export function createSeedData() {
     categoryRules: [
       { id: 'r1', category: 'job_search', label: 'Job Search', color: '#6366f1', productive: true, patterns: ['linkedin.com/jobs', 'greenhouse.io', 'lever.co', 'myworkdayjobs.com', 'indeed.com', 'wellfound.com', 'ashbyhq.com', 'simplify.jobs', 'resume', 'job application'] },
       { id: 'r2', category: 'study_sql', label: 'SQL Study', color: '#06b6d4', productive: true, patterns: ['stratascratch', 'mode.com/sql', 'pgexercises', 'sqlbolt', 'window function', 'postgresql', 'datalemur', 'sql'] },
-      { id: 'r3', category: 'study_dsa', label: 'DSA & Coding', color: '#a855f7', productive: true, patterns: ['leetcode.com', 'neetcode.io', 'github.com', 'visual studio code', 'code', 'cursor', 'terminal', 'iterm', 'xcode', 'localhost'] },
+      { id: 'r3', category: 'study_dsa', label: 'DSA & Coding', color: '#a855f7', productive: true, patterns: ['leetcode.com', 'neetcode.io', 'github.com', 'visual studio code', 'antigravity', 'code', 'cursor', 'terminal', 'iterm', 'xcode', 'localhost'] },
       { id: 'r4', category: 'outreach_admin', label: 'Outreach & Admin', color: '#f59e0b', productive: true, patterns: ['mail.google.com', 'calendar.google.com', 'docs.google.com', 'drive.google.com', 'notion.so', 'slack'] },
       { id: 'r5', category: 'distraction', label: 'Distraction / Media', color: '#f43f5e', productive: false, patterns: ['youtube.com', 'netflix.com', 'instagram.com', 'reddit.com', 'twitter.com', 'x.com', 'tiktok.com', 'primevideo.com', 'hulu.com', 'twitch.tv'] },
       { id: 'r6', category: 'breaks_movement', label: 'Away / Break', color: '#10b981', productive: false, patterns: ['afk', 'idle', 'screenSaver'] }

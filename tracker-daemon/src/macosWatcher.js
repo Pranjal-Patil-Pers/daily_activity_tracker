@@ -22,30 +22,73 @@ export async function getMacIdleSeconds() {
 }
 
 /**
- * Returns active frontmost macOS application name and window title using AppleScript.
+ * Returns active frontmost macOS application's real display name (resolving Electron apps
+ * like Antigravity / VS Code / Cursor from their .app bundle name), window title,
+ * and active browser tab URL + title when Chrome/Safari/Brave/Arc is focused.
  */
 export async function getActiveMacWindow() {
   const script = `
     tell application "System Events"
       set frontApp to first application process whose frontmost is true
-      set appName to name of frontApp
+      set procName to name of frontApp
+      set displayName to procName
+      try
+        set appFile to application file of frontApp
+        set bundleName to name of appFile
+        if bundleName ends with ".app" then
+          set displayName to text 1 thru -5 of bundleName
+        else
+          set displayName to bundleName
+        end if
+      end try
       set winTitle to ""
       try
         if (count of windows of frontApp) > 0 then
           set winTitle to name of front window of frontApp
         end if
       end try
-      return appName & "|||" & winTitle
     end tell
+
+    set tabUrl to ""
+    set tabTitle to ""
+    if displayName is "Google Chrome" or procName is "Google Chrome" then
+      try
+        tell application "Google Chrome"
+          if (count of windows) > 0 then
+            set tabUrl to URL of active tab of front window
+            set tabTitle to title of active tab of front window
+          end if
+        end tell
+      end try
+    else if displayName is "Safari" or procName is "Safari" then
+      try
+        tell application "Safari"
+          if (count of windows) > 0 then
+            set tabUrl to URL of current tab of front window
+            set tabTitle to name of current tab of front window
+          end if
+        end tell
+      end try
+    end if
+
+    return displayName & "|||" & winTitle & "|||" & tabUrl & "|||" & tabTitle
   `;
 
   try {
     const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 2500 });
     const trimmed = stdout.trim();
-    const [app = 'Unknown', title = ''] = trimmed.split('|||');
-    return { app: app.trim(), title: title.trim() };
+    const [app = 'Unknown', winTitle = '', tabUrl = '', tabTitle = ''] = trimmed.split('|||');
+    const cleanApp = app.trim();
+    const cleanUrl = tabUrl.trim();
+    const cleanTitle = (tabTitle.trim() || winTitle.trim() || cleanApp);
+    return {
+      app: cleanApp,
+      title: cleanTitle,
+      url: cleanUrl,
+      isBrowser: Boolean(cleanUrl)
+    };
   } catch (err) {
-    return { app: 'macOS', title: '', error: err.message };
+    return { app: 'macOS', title: '', url: '', isBrowser: false, error: err.message };
   }
 }
 
@@ -72,10 +115,10 @@ export function startMacWatcher({ onHeartbeat, intervalMs = 5000 }) {
         const win = await getActiveMacWindow();
         if (win.app && win.app !== 'macOS') {
           onHeartbeat({
-            source: 'macos',
+            source: win.isBrowser ? 'chrome' : 'macos',
             app: win.app,
             title: win.title || win.app,
-            url: '',
+            url: win.url || '',
             domain: '',
             isAfk: false,
             intervalSec: Math.round(intervalMs / 1000)
@@ -90,7 +133,6 @@ export function startMacWatcher({ onHeartbeat, intervalMs = 5000 }) {
   }
 
   timer = setInterval(poll, intervalMs);
-  // Run first poll shortly after startup
   setTimeout(poll, 1500);
 
   return {

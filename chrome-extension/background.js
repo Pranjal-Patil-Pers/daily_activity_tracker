@@ -1,12 +1,11 @@
 const DAEMON_URL = 'http://127.0.0.1:43210';
-const POLL_INTERVAL_SEC = 10;
 
 async function isTrackingEnabled() {
   const { paused } = await chrome.storage.local.get({ paused: false });
   return !paused;
 }
 
-async function sendActiveTabHeartbeat(intervalSec = POLL_INTERVAL_SEC) {
+async function sendActiveTabHeartbeat(explicitIntervalSec = null) {
   if (!(await isTrackingEnabled())) return;
 
   try {
@@ -29,6 +28,11 @@ async function sendActiveTabHeartbeat(intervalSec = POLL_INTERVAL_SEC) {
       domain = '';
     }
 
+    const nowMs = Date.now();
+    const { lastHeartbeatMs } = await chrome.storage.local.get({ lastHeartbeatMs: 0 });
+    const elapsedSec = lastHeartbeatMs ? Math.round((nowMs - lastHeartbeatMs) / 1000) : 5;
+    const intervalSec = explicitIntervalSec ?? Math.max(2, Math.min(35, elapsedSec));
+
     const res = await fetch(`${DAEMON_URL}/api/heartbeat/browser`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -48,6 +52,7 @@ async function sendActiveTabHeartbeat(intervalSec = POLL_INTERVAL_SEC) {
       await chrome.storage.local.set({
         lastConnected: true,
         lastActivity: data.activity,
+        lastHeartbeatMs: nowMs,
         lastSyncAt: new Date().toISOString()
       });
     }
@@ -56,34 +61,33 @@ async function sendActiveTabHeartbeat(intervalSec = POLL_INTERVAL_SEC) {
   }
 }
 
-// MV3 alarm keeps service worker waking reliably every minute, plus event-driven heartbeats
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create('daypulse-heartbeat', { periodInMinutes: 0.25 });
+  chrome.alarms.create('daypulse-heartbeat', { periodInMinutes: 0.5 });
   sendActiveTabHeartbeat(5);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  chrome.alarms.create('daypulse-heartbeat', { periodInMinutes: 0.25 });
+  chrome.alarms.create('daypulse-heartbeat', { periodInMinutes: 0.5 });
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'daypulse-heartbeat') {
-    sendActiveTabHeartbeat(15);
+    sendActiveTabHeartbeat();
   }
 });
 
 chrome.tabs.onActivated.addListener(() => {
-  sendActiveTabHeartbeat(5);
+  sendActiveTabHeartbeat(3);
 });
 
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   if (tab.active && (changeInfo.status === 'complete' || changeInfo.title)) {
-    sendActiveTabHeartbeat(5);
+    sendActiveTabHeartbeat(3);
   }
 });
 
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== chrome.windows.WINDOW_ID_NONE) {
-    sendActiveTabHeartbeat(5);
+    sendActiveTabHeartbeat(3);
   }
 });
