@@ -1,61 +1,86 @@
-# DayPulse — Personal Daily Activity, Schedule & Mood Tracker
+# DayPulse — Daily Activity, Schedule & Mood Tracker
 
-A self-owned replacement for ActivityWatch + manual markdown logging, built specifically for tracking daily schedules, job applications, SQL & DSA study progress, emotional check-ins, to-do lists & ideas, and syncing everything to **Google Drive** for multi-device access.
+A lightweight, privacy-first personal productivity suite combining automatic macOS & Chrome activity tracking with daily schedule planning, customizable goal metrics, emotional check-ins, a floating macOS desktop widget, a to-do & ideas backlog, and **Google Drive** sync for multi-device access.
 
-## What's Inside
+## Features
 
-| Folder | Purpose | Replaces |
-| --- | --- | --- |
-| `tracker-daemon/` | Zero-dependency Node.js local API (`127.0.0.1:43210`) + native macOS active window & AFK/idle watcher + Markdown exporter | ActivityWatch Desktop (`aw-server`, `aw-watcher-window`, `aw-watcher-afk`) |
-| `chrome-extension/` | Manifest V3 Chrome extension tracking active tab URL/domain/title + quick check-in popup | ActivityWatch Web (`aw-watcher-web`) |
-| `macos-widget/` | Native SwiftUI **Floating Desktop Widget + Menu Bar Quick-Logger** (`DayPulseWidget.app`) | Desktop quick-entry widget |
-| `web-app/` | Modern React + Tailwind PWA Dashboard (Today & Check-Ins, Activity Alignment Timeline, Goal Reports, To-Do & Ideas, Google Drive Sync) | ActivityWatch Web UI + Manual Markdown Log |
+- **Automatic Activity Tracking (Zero Third-Party Trackers):** Tracks active macOS applications, window titles, AFK/idle time, and active Chrome tabs locally on your machine.
+- **Schedule, Mood & Activity Alignment:** Visual 3-track timeline comparing your planned schedule, manual hourly & emotional check-ins, and automatically tracked focus vs. distraction time.
+- **Goal Reports & Markdown Export:** Cumulative goal scorecards, daily focus vs. distraction charts, mood distribution insights, and automatic export to a clean Markdown journal (`Daily Activity & Habit Log.md`).
+- **Native macOS Floating Desktop Widget & Menu Bar App:** Frosted-glass desktop quick-logger to record moods, check-ins, metric increments, and quick tasks/ideas in seconds.
+- **To-Do Lists & Ideas Backlog:** Organize items across **Today / Active**, **Eventually**, and **Ideas Backlog** with one-click promotion to Today.
+- **Privacy-First Google Drive Sync:** Your data stays on your local machine and in your private Google Drive—no third-party servers or central database.
 
 ---
 
-## Quick Start on Your Mac
+## Project Structure
 
-### 1. Start the Local Activity Tracker & Dashboard Server
+| Directory | Description |
+| --- | --- |
+| `tracker-daemon/` | Zero-dependency Node.js local API (`127.0.0.1:43210`), native macOS active-window & AFK watcher, activity categorizer, and Markdown exporter |
+| `chrome-extension/` | Manifest V3 Chrome extension for private local tab tracking and quick check-ins |
+| `macos-widget/` | Native SwiftUI floating desktop widget and menu bar quick-logger (`DayPulseWidget.app`) |
+| `web-app/` | React + Vite + Tailwind CSS PWA dashboard with direct browser Google Drive sync |
+
+---
+
+## Quick Start (macOS)
+
+### 1. Start the Local Tracker Daemon & Dashboard
 ```bash
 cd tracker-daemon
 npm start
 ```
-Then open **[http://127.0.0.1:43210](http://127.0.0.1:43210)** in your browser!
+Build the web dashboard once if you haven't already:
+```bash
+cd web-app
+npm install
+npm run build
+```
+Then open **[http://127.0.0.1:43210](http://127.0.0.1:43210)** in your browser.
 
-To make the tracker start automatically on Mac login (no terminal window needed):
+To auto-start the tracker daemon on macOS login:
 ```bash
 ./tracker-daemon/install-launchagent.sh
 ```
-> **macOS Permission Note:** The first time macOS tracks your active window title, macOS may prompt to allow Terminal / Node to control "System Events" under **System Settings → Privacy & Security → Automation** (and optionally **Accessibility** for window titles).
+> **macOS Permissions:** On first run, macOS may prompt for Automation permission (`System Events`) to read active window titles.
 
-### 2. Install the Custom Chrome Extension
-1. Open Chrome and navigate to `chrome://extensions`.
-2. Toggle **Developer mode** ON (top right).
-3. Click **Load unpacked** and select `chrome-extension/` inside this repo.
-4. Pin **DayPulse Activity Tracker** to your toolbar. You can now safely uninstall ActivityWatch and its Chrome extension!
+### 2. Install the Chrome Extension
+1. Open Chrome and go to `chrome://extensions`.
+2. Enable **Developer mode** (top right).
+3. Click **Load unpacked** and select the `chrome-extension/` directory.
+4. Pin **DayPulse Activity Tracker** to your toolbar.
 
-### 3. Launch the Native macOS Floating Desktop Widget
+### 3. Build & Launch the macOS Floating Desktop Widget
 ```bash
+./macos-widget/build-app.sh
 open macos-widget/DayPulseWidget.app
 ```
-- Appears as a frosted-glass floating desktop widget AND a **◉ DayPulse** menu bar icon.
-- Drag it anywhere on your desktop, toggle pin-on-top, click `+ Jobs / + SQL / + DSA`, tap a mood chip and log a check-in or quick to-do/idea in seconds.
-- To rebuild after editing Swift code: `./macos-widget/build-app.sh`.
+- Appears as a draggable floating widget and a **◉ DayPulse** menu bar icon.
+- Pin above windows or keep at desktop level, log quick check-ins, increment daily metrics, or capture tasks & ideas without switching apps.
 
 ---
 
-## Hosting & Syncing Everything on Google Drive (Multi-Device Access)
+## Multi-Device Sync with Google Drive
 
-DayPulse stores all data in two human-friendly files in Google Drive:
-- `daypulse-data.json` — full structured database (metrics, check-ins, auto-tracked activity, todos, ideas, goals)
-- `Daily Activity & Habit Log.md` — auto-generated Markdown log matching your daily log format (optionally linked to an existing Google Drive Markdown file ID in Settings)
+DayPulse stores your data in two files inside your private Google Drive:
+- `daypulse-data.json` — full structured database (metrics, check-ins, tracked activity, to-dos, ideas, goals)
+- `Daily Activity & Habit Log.md` — human-readable Markdown log
 
-### Option A: Access from Phone / Any Device via Google Sign-In (PWA)
-1. Deploy the static `web-app/dist/` folder for free to **GitHub Pages**, **Vercel**, or **Cloudflare Pages** (`npm --prefix web-app run build`).
+### Option A: Hosted PWA + Google Sign-In (Access from Any Device)
+1. Deploy the static `web-app/dist/` bundle to **GitHub Pages** (via the included `.github/workflows/deploy-pages.yml`), **Vercel**, **Cloudflare Pages**, or **Netlify**.
 2. Create a free OAuth 2.0 Web Client ID in [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
    - Enable the **Google Drive API**.
-   - Create an **OAuth client ID** (Web application) and add your deployed URL + `http://127.0.0.1:43210` to **Authorized JavaScript origins**.
-3. Open **Settings (⚙)** in DayPulse, paste your **Google OAuth Client ID**, and click **Drive Sync** to push/pull from any device!
+   - Configure the **OAuth consent screen** (External, Testing mode) and add your Google account under **Test users**.
+   - Create an **OAuth client ID** (Web application) and add your hosted origin (e.g., `https://<username>.github.io`) plus `http://127.0.0.1:43210` under **Authorized JavaScript origins**.
+3. Either add `VITE_GOOGLE_CLIENT_ID` as a repository secret for automatic builds, or paste your Client ID once inside **Settings (⚙)** in the app and click **Drive Sync**.
 
-### Option B: Automatic Mac Folder Mirroring (Google Drive for Desktop)
-If you use Google Drive for Desktop on your Mac, open **Settings (⚙)** and set **Mac Local Google Drive Mirror Path** (e.g., `/Users/<you>/Library/CloudStorage/GoogleDrive-<email>/My Drive/DayPulse Activity Tracker`). Every save will automatically mirror both `daypulse-data.json` and `Daily Activity & Habit Log.md` straight to Drive.
+### Option B: Local Google Drive Folder Mirroring (macOS)
+If you use Google Drive for Desktop, set **Mac Local Google Drive Mirror Path** in **Settings (⚙)** to a folder inside your local Drive directory (e.g., `/Users/<you>/Library/CloudStorage/GoogleDrive-<email>/My Drive/DayPulse Activity Tracker`). Local saves will automatically mirror both JSON and Markdown files to Drive.
+
+---
+
+## Privacy & Security
+
+- **Local-only tracking:** The tracker daemon binds exclusively to `127.0.0.1` and never transmits activity data to third-party servers. Incognito tabs are ignored.
+- **No backend database:** When hosted as a static PWA, the site serves only the empty UI shell. Your data lives solely on your Mac and in your private Google Drive, accessible only after signing in with your Google account.
