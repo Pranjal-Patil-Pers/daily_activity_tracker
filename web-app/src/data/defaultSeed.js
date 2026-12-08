@@ -137,7 +137,11 @@ export function exportToMarkdown(data) {
       lines.push(`* **Outreach / Admin:** ${m.outreachNote}`);
     }
 
-    const checkedHabits = (day.habitsCompleted || []).filter(Boolean);
+    const configuredHabits = data.goals?.defaultHabits || [];
+    const completedSet = new Set(day.habitsCompleted || []);
+    const checkedHabits = configuredHabits.length > 0
+      ? configuredHabits.filter((h) => completedSet.has(h))
+      : (day.habitsCompleted || []).filter(Boolean);
     const extraHabitNote = (m.habitsNote || '').trim();
     const habitParts = [];
     if (checkedHabits.length > 0) habitParts.push(checkedHabits.join('; '));

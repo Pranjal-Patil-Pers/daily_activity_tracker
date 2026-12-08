@@ -42,7 +42,7 @@ export default function ReportsView({ data }) {
         distractMin: dMin,
         wakeTime: day.wakeTime || '—',
         firstFocusTime: day.firstFocusTime || '—',
-        habitsCount: (day.habitsCompleted || []).length
+        habitsCount: (data.goals?.defaultHabits || []).filter((h) => (day.habitsCompleted || []).includes(h)).length
       };
     });
 
