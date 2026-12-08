@@ -122,23 +122,23 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
         </div>
 
         <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 mb-1">Focus Time (Tracked)</div>
+          <div className="text-xs text-slate-400 mb-1">Focus Time ({selectedDate})</div>
           <div className="text-2xl font-bold text-emerald-400">{formatMinutes(stats.focusMins)}</div>
           <div className="text-xs text-slate-500 mt-0.5">
-            Goal: {formatMinutes(data.goals?.dailyTargets?.focusMinutes || 240)}
+            Daily goal: {formatMinutes(data.goals?.dailyTargets?.focusMinutes || 240)}
           </div>
         </div>
 
         <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 mb-1">Distraction / Media</div>
+          <div className="text-xs text-slate-400 mb-1">Distraction ({selectedDate})</div>
           <div className="text-2xl font-bold text-rose-400">{formatMinutes(stats.distractionMins)}</div>
           <div className="text-xs text-slate-500 mt-0.5">
-            Budget: {formatMinutes(data.goals?.dailyTargets?.maxDistractionMinutes || 60)}
+            Daily budget: {formatMinutes(data.goals?.dailyTargets?.maxDistractionMinutes || 60)}
           </div>
         </div>
 
         <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs text-slate-400 mb-1">Focus Alignment Score</div>
+          <div className="text-xs text-slate-400 mb-1">Focus Score ({selectedDate})</div>
           <div className="text-2xl font-bold text-indigo-400">{stats.focusScore}%</div>
           <div className="text-xs text-slate-500 mt-0.5">
             Productive / (Productive + Distraction)

@@ -12,8 +12,8 @@ export default function ReportsView({ data }) {
     let totalJobs = 0;
     let totalSql = 0;
     let totalDsa = 0;
-    let totalFocusMin = 0;
-    let totalDistractMin = 0;
+    let totalFocusSec = 0;
+    let totalDistractSec = 0;
     const moodCounts = {};
 
     const dailyRows = recentDates.map((date) => {
@@ -53,10 +53,13 @@ export default function ReportsView({ data }) {
       totalSql += Number(m.sqlProblems || 0);
       totalDsa += Number(m.dsaProblems || 0);
       for (const ev of day.activityEvents || []) {
-        if (CATEGORY_META[ev.category]?.productive) totalFocusMin += Math.round(Number(ev.durationSec || 0) / 60);
-        if (ev.category === 'distraction') totalDistractMin += Math.round(Number(ev.durationSec || 0) / 60);
+        if (CATEGORY_META[ev.category]?.productive) totalFocusSec += Number(ev.durationSec || 0);
+        if (ev.category === 'distraction') totalDistractSec += Number(ev.durationSec || 0);
       }
     }
+
+    const totalFocusMin = Math.round(totalFocusSec / 60);
+    const totalDistractMin = Math.round(totalDistractSec / 60);
 
     const moodList = Object.entries(moodCounts)
       .map(([id, count]) => ({
@@ -104,11 +107,11 @@ export default function ReportsView({ data }) {
     <div className="space-y-6">
       {/* Cumulative Progress KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <KpiCard label="Total Job Apps" value={summary.totalJobs} sub={`${summary.daysTracked} days logged`} color="text-indigo-400" />
-        <KpiCard label="Total DSA Solved" value={summary.totalDsa} sub="Cumulative LC" color="text-purple-400" />
-        <KpiCard label="Total SQL Solved" value={summary.totalSql} sub="Cumulative LC" color="text-cyan-400" />
-        <KpiCard label="Tracked Focus" value={formatMinutes(summary.totalFocusMin)} sub="Productive blocks" color="text-emerald-400" />
-        <KpiCard label="Tracked Distraction" value={formatMinutes(summary.totalDistractMin)} sub="YouTube / Media" color="text-rose-400" />
+        <KpiCard label="Total Job Apps" value={summary.totalJobs} sub={`Cumulative (${summary.daysTracked} days)`} color="text-indigo-400" />
+        <KpiCard label="Total DSA Solved" value={summary.totalDsa} sub={`Cumulative (${summary.daysTracked} days)`} color="text-purple-400" />
+        <KpiCard label="Total SQL Solved" value={summary.totalSql} sub={`Cumulative (${summary.daysTracked} days)`} color="text-cyan-400" />
+        <KpiCard label="Total Tracked Focus" value={formatMinutes(summary.totalFocusMin)} sub={`Cumulative (${summary.daysTracked} days)`} color="text-emerald-400" />
+        <KpiCard label="Total Distraction" value={formatMinutes(summary.totalDistractMin)} sub={`Cumulative (${summary.daysTracked} days)`} color="text-rose-400" />
       </div>
 
       {/* Charts Row */}
