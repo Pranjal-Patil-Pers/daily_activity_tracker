@@ -129,20 +129,30 @@ export default function ReportsView({ data }) {
             </div>
           </div>
 
-          <div className="h-48 flex items-end gap-4 pt-4 px-2">
+          <div className="h-52 flex items-end gap-4 pt-6 px-2">
             {summary.dailyRows.map((row) => (
               <div key={row.date} className="flex-1 flex flex-col items-center gap-2">
-                <div className="w-full h-36 flex items-end justify-center gap-1.5">
-                  <div
-                    title={`Focus: ${formatMinutes(row.focusMin)}`}
-                    style={{ height: `${Math.max(4, (row.focusMin / maxBarMinutes) * 100)}%` }}
-                    className="w-5 sm:w-7 bg-emerald-500/85 hover:bg-emerald-400 rounded-t-md transition-all"
-                  />
-                  <div
-                    title={`Distraction: ${formatMinutes(row.distractMin)}`}
-                    style={{ height: `${Math.max(4, (row.distractMin / maxBarMinutes) * 100)}%` }}
-                    className="w-5 sm:w-7 bg-rose-500/85 hover:bg-rose-400 rounded-t-md transition-all"
-                  />
+                <div className="w-full h-40 flex items-end justify-center gap-2">
+                  <div className="h-full flex flex-col items-center justify-end gap-1">
+                    <span className="text-[10px] font-mono text-emerald-300 whitespace-nowrap">
+                      {formatMinutes(row.focusMin)}
+                    </span>
+                    <div
+                      title={`Focus: ${formatMinutes(row.focusMin)}`}
+                      style={{ height: `${Math.max(4, (row.focusMin / maxBarMinutes) * 82)}%` }}
+                      className="w-6 sm:w-8 bg-emerald-500/85 hover:bg-emerald-400 rounded-t-md transition-all"
+                    />
+                  </div>
+                  <div className="h-full flex flex-col items-center justify-end gap-1">
+                    <span className="text-[10px] font-mono text-rose-300 whitespace-nowrap">
+                      {formatMinutes(row.distractMin)}
+                    </span>
+                    <div
+                      title={`Distraction: ${formatMinutes(row.distractMin)}`}
+                      style={{ height: `${Math.max(4, (row.distractMin / maxBarMinutes) * 82)}%` }}
+                      className="w-6 sm:w-8 bg-rose-500/85 hover:bg-rose-400 rounded-t-md transition-all"
+                    />
+                  </div>
                 </div>
                 <div className="text-[11px] font-mono text-slate-400">{row.shortDate}</div>
               </div>
