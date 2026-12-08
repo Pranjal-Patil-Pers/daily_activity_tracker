@@ -137,9 +137,13 @@ export function exportToMarkdown(data) {
       lines.push(`* **Outreach / Admin:** ${m.outreachNote}`);
     }
 
-    const habitsSummary = m.habitsNote || (day.habitsCompleted?.length ? day.habitsCompleted.join('; ') : '');
-    if (habitsSummary) {
-      lines.push(`* **Habits & Movement:** ${habitsSummary}`);
+    const checkedHabits = (day.habitsCompleted || []).filter(Boolean);
+    const extraHabitNote = (m.habitsNote || '').trim();
+    const habitParts = [];
+    if (checkedHabits.length > 0) habitParts.push(checkedHabits.join('; '));
+    if (extraHabitNote) habitParts.push(extraHabitNote);
+    if (habitParts.length > 0) {
+      lines.push(`* **Habits & Movement:** ${habitParts.join(' | ')}`);
     }
 
     lines.push('');
