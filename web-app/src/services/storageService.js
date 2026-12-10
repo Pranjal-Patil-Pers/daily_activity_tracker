@@ -95,12 +95,21 @@ export function requestGoogleDriveToken(clientId) {
       return reject(new Error('Google Identity Services script is still loading. Check your internet connection and retry.'));
     }
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
+      client_id: clientId.trim(),
       scope: 'https://www.googleapis.com/auth/drive',
       callback: (resp) => {
-        if (resp.error) return reject(new Error(resp.error));
+        if (resp.error) return reject(new Error(resp.error_description || resp.error));
         googleAccessToken = resp.access_token;
         resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        const msg =
+          err?.type === 'popup_failed_to_open'
+            ? 'Google Sign-In popup was blocked. Allow popups for this site in Chrome and retry.'
+            : err?.type === 'popup_closed'
+            ? 'Google Sign-In popup was closed before completing.'
+            : err?.message || `Google Sign-In error (${err?.type || 'unknown'})`;
+        reject(new Error(msg));
       }
     });
     tokenClient.requestAccessToken({ prompt: googleAccessToken ? '' : 'consent' });
