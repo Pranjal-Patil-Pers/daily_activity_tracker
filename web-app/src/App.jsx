@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  Calendar, Activity, BarChart3, ListTodo, Settings, Cloud, RefreshCw, Sparkles
+  Calendar, Activity, BarChart3, ListTodo, Settings, Cloud, RefreshCw, Sparkles, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { createEmptyDay, getLocalDateString } from './data/defaultSeed.js';
 import {
@@ -42,8 +42,16 @@ export default function App() {
   const [daemonOnline, setDaemonOnline] = useState(false);
   const [daemonHealth, setDaemonHealth] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [driveStatus, setDriveStatus] = useState('');
+  const [driveStatus, setDriveStatus] = useState(null); // { type: 'info'|'success'|'error', text: string }
+  const [driveActionState, setDriveActionState] = useState({ push: 'idle', pull: 'idle' }); // 'idle'|'loading'|'success'|'error'
   const [driveBusy, setDriveBusy] = useState(false);
+
+  const showToast = useCallback((text, type = 'info', durationMs = 4000) => {
+    setDriveStatus({ text, type });
+    setTimeout(() => {
+      setDriveStatus((curr) => (curr?.text === text ? null : curr));
+    }, durationMs);
+  }, []);
 
   // Initial load from local Mac daemon if running
   useEffect(() => {
@@ -127,27 +135,71 @@ export default function App() {
     persistData({ ...data, todos: nextTodos });
   };
 
+  const handleRetagEvent = (dateStr, eventId, newCategory) => {
+    handleUpdateDay(dateStr, (d) => ({
+      ...d,
+      activityEvents: (d.activityEvents || []).map((ev) =>
+        ev.id === eventId ? { ...ev, category: newCategory } : ev
+      )
+    }));
+  };
+
+  const handleRetagTarget = (targetKey, newCategory) => {
+    const normalized = String(targetKey || '').trim().toLowerCase();
+    if (!normalized) return;
+
+    const updatedDays = {};
+    for (const [dKey, day] of Object.entries(data.days || {})) {
+      updatedDays[dKey] = {
+        ...day,
+        activityEvents: (day.activityEvents || []).map((ev) => {
+          const evKey = (ev.domain || ev.app || '').toLowerCase();
+          return evKey === normalized ? { ...ev, category: newCategory } : ev;
+        })
+      };
+    }
+
+    // Update categoryRules so future Mac & Chrome heartbeats learn this tag automatically
+    const updatedRules = (data.categoryRules || []).map((rule) => {
+      const cleaned = (rule.patterns || []).filter((p) => p.toLowerCase() !== normalized);
+      if (rule.category === newCategory) {
+        return { ...rule, patterns: [normalized, ...cleaned] };
+      }
+      return { ...rule, patterns: cleaned };
+    });
+
+    persistData({
+      ...data,
+      days: updatedDays,
+      categoryRules: updatedRules
+    });
+  };
+
   const handleDrivePush = async () => {
     const clientId = getSavedGoogleClientId(data.syncConfig?.googleClientId);
     if (!clientId) {
       setShowSettings(true);
-      setDriveStatus('Paste your Google OAuth Client ID in Settings to connect Google Drive.');
+      showToast('Paste your Google OAuth Client ID in Settings and click Save Settings first.', 'error', 5000);
       return;
     }
     setDriveBusy(true);
-    setDriveStatus('Syncing to Google Drive...');
+    setDriveActionState((s) => ({ ...s, push: 'loading' }));
+    showToast('Pushing to Google Drive...', 'info', 8000);
     try {
       if (!hasGoogleToken()) {
         await requestGoogleDriveToken(clientId);
       }
       const synced = await pushToGoogleDrive(data);
       await persistData(synced);
-      setDriveStatus('Synced to Google Drive!');
+      setDriveActionState((s) => ({ ...s, push: 'success' }));
+      showToast('Synced to Google Drive!', 'success', 4500);
+      setTimeout(() => setDriveActionState((s) => ({ ...s, push: 'idle' })), 4000);
     } catch (err) {
-      setDriveStatus(err.message);
+      setDriveActionState((s) => ({ ...s, push: 'error' }));
+      showToast(err.message, 'error', 5500);
+      setTimeout(() => setDriveActionState((s) => ({ ...s, push: 'idle' })), 4000);
     } finally {
       setDriveBusy(false);
-      setTimeout(() => setDriveStatus(''), 4500);
     }
   };
 
@@ -155,11 +207,12 @@ export default function App() {
     const clientId = getSavedGoogleClientId(data.syncConfig?.googleClientId);
     if (!clientId) {
       setShowSettings(true);
-      setDriveStatus('Paste your Google OAuth Client ID in Settings to connect Google Drive.');
+      showToast('Paste your Google OAuth Client ID in Settings and click Save Settings first.', 'error', 5000);
       return;
     }
     setDriveBusy(true);
-    setDriveStatus('Pulling from Google Drive...');
+    setDriveActionState((s) => ({ ...s, pull: 'loading' }));
+    showToast('Pulling latest data from Google Drive...', 'info', 8000);
     try {
       if (!hasGoogleToken()) {
         await requestGoogleDriveToken(clientId);
@@ -169,13 +222,21 @@ export default function App() {
         ...remote,
         syncConfig: { ...(remote.syncConfig || {}), googleClientId: clientId }
       });
-      setDriveStatus('Loaded latest data from Google Drive!');
+      setDriveActionState((s) => ({ ...s, pull: 'success' }));
+      showToast('Data pulled successfully from Google Drive!', 'success', 4500);
+      setTimeout(() => setDriveActionState((s) => ({ ...s, pull: 'idle' })), 4000);
     } catch (err) {
-      setDriveStatus(err.message);
+      setDriveActionState((s) => ({ ...s, pull: 'error' }));
+      showToast(err.message, 'error', 5500);
+      setTimeout(() => setDriveActionState((s) => ({ ...s, pull: 'idle' })), 4000);
     } finally {
       setDriveBusy(false);
-      setTimeout(() => setDriveStatus(''), 4500);
     }
+  };
+
+  const handleSaveSettings = async (nextData) => {
+    await persistData(nextData);
+    showToast('Settings saved!', 'success', 3500);
   };
 
   const currentDay = data.days?.[selectedDate] || createEmptyDay(selectedDate);
@@ -278,11 +339,26 @@ export default function App() {
         </div>
       </header>
 
-      {/* Drive Sync Toast */}
+      {/* Floating Toast Notification (always visible above modals & on mobile) */}
       {driveStatus && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
-          <div className="bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 text-xs px-4 py-2 rounded-xl">
-            {driveStatus}
+        <div className="fixed bottom-5 right-5 left-5 sm:left-auto z-[60] flex justify-end pointer-events-none">
+          <div
+            className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium ${
+              driveStatus.type === 'success'
+                ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+                : driveStatus.type === 'error'
+                ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+                : 'bg-[#131722]/95 border-indigo-500/50 text-indigo-200'
+            }`}
+          >
+            {driveStatus.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : driveStatus.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <RefreshCw className="w-4 h-4 text-indigo-400 animate-spin shrink-0" />
+            )}
+            <span>{driveStatus.text}</span>
           </div>
         </div>
       )}
@@ -293,7 +369,13 @@ export default function App() {
           <TodayView data={safeData} selectedDate={selectedDate} onUpdateDay={handleUpdateDay} />
         )}
         {activeTab === 'alignment' && (
-          <AlignmentView data={safeData} selectedDate={selectedDate} daemonHealth={daemonHealth} />
+          <AlignmentView
+            data={safeData}
+            selectedDate={selectedDate}
+            daemonHealth={daemonHealth}
+            onRetagTarget={handleRetagTarget}
+            onRetagEvent={(eventId, cat) => handleRetagEvent(selectedDate, eventId, cat)}
+          />
         )}
         {activeTab === 'reports' && <ReportsView data={safeData} />}
         {activeTab === 'todos' && <TodosView data={safeData} onUpdateTodos={handleUpdateTodos} />}
@@ -302,11 +384,12 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           data={safeData}
-          onSaveData={persistData}
+          onSaveData={handleSaveSettings}
           onClose={() => setShowSettings(false)}
           onDrivePush={handleDrivePush}
           onDrivePull={handleDrivePull}
           driveBusy={driveBusy}
+          driveActionState={driveActionState}
         />
       )}
     </div>

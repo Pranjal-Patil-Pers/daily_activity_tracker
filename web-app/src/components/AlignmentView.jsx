@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Activity, Monitor, Globe, Sparkles, AlertTriangle, CheckCircle } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Activity, Monitor, Globe, Sparkles, AlertTriangle, CheckCircle, Tag } from 'lucide-react';
 import { CATEGORY_META, MOOD_OPTIONS, formatMinutes } from '../data/defaultSeed.js';
 
 function timeStrToMinutes(t) {
@@ -23,7 +23,9 @@ function pctOffset(mins) {
   return Math.max(0, Math.min(100, ((mins - DAY_START_MIN) / DAY_SPAN_MIN) * 100));
 }
 
-export default function AlignmentView({ data, selectedDate, daemonHealth }) {
+export default function AlignmentView({ data, selectedDate, daemonHealth, onRetagTarget, onRetagEvent }) {
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [eventSearch, setEventSearch] = useState('');
   const day = data.days[selectedDate];
   const schedule = data.goals?.scheduleTemplate || [];
   const events = day.activityEvents || [];
@@ -329,7 +331,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
                 const pct = Math.min(100, Math.round((item.durationSec / Math.max(1, stats.totalTrackedMins * 60)) * 100));
                 return (
                   <div key={item.key} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
                         {item.domain ? (
                           <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -337,13 +339,25 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
                           <Monitor className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         )}
                         <span className="text-slate-200 font-medium truncate">{item.key}</span>
-                        <span style={{ color: meta.color }} className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded">
-                          {meta.label}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          value={item.category}
+                          onChange={(e) => onRetagTarget && onRetagTarget(item.key, e.target.value)}
+                          title="Change tag for this app/site (updates past events & future auto-tracking)"
+                          style={{ color: meta.color }}
+                          className="text-[11px] bg-[#0b0d14] border border-slate-700 hover:border-slate-500 rounded-md px-1.5 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
+                        >
+                          {Object.entries(CATEGORY_META).map(([k, m]) => (
+                            <option key={k} value={k} className="bg-[#131722] text-slate-200">
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="font-mono text-slate-300 w-12 text-right">
+                          {item.durationSec < 60 ? `${item.durationSec}s` : formatMinutes(item.durationSec / 60)}
                         </span>
                       </div>
-                      <span className="font-mono text-slate-300 shrink-0">
-                        {item.durationSec < 60 ? `${item.durationSec}s` : formatMinutes(item.durationSec / 60)}
-                      </span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
                       <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: meta.color }} />
@@ -354,6 +368,108 @@ export default function AlignmentView({ data, selectedDate, daemonHealth }) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Individual Recorded Activity Events (Re-tag any single Mac or Browser event) */}
+      <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Tag className="w-4 h-4 text-indigo-400" />
+              Recorded Activity Log — Re-Tag Individual Mac & Browser Events ({events.length})
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Change a single event&apos;s tag (e.g., an educational YouTube video → SQL Study) without changing the rule for the whole app/site.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center bg-[#0b0d14] border border-slate-800 rounded-lg p-0.5 text-[11px]">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'macos', label: 'Mac' },
+                { id: 'chrome', label: 'Browser' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSourceFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                    sourceFilter === tab.id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={eventSearch}
+              onChange={(e) => setEventSearch(e.target.value)}
+              placeholder="Filter by app, site, or title..."
+              className="bg-[#0b0d14] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        {events.length === 0 ? (
+          <p className="text-sm text-slate-500 text-center py-6">No recorded activity events for {selectedDate} yet.</p>
+        ) : (
+          <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+            {[...events]
+              .reverse()
+              .filter((ev) => {
+                if (sourceFilter !== 'all' && ev.source !== sourceFilter) return false;
+                if (!eventSearch.trim()) return true;
+                const q = eventSearch.toLowerCase();
+                return `${ev.app || ''} ${ev.domain || ''} ${ev.title || ''}`.toLowerCase().includes(q);
+              })
+              .map((ev) => {
+                const meta = CATEGORY_META[ev.category] || CATEGORY_META.other;
+                const startDt = new Date(ev.startTime);
+                const timeStr = Number.isNaN(startDt.getTime())
+                  ? ''
+                  : `${String(startDt.getHours()).padStart(2, '0')}:${String(startDt.getMinutes()).padStart(2, '0')}`;
+                const durStr = ev.durationSec < 60 ? `${ev.durationSec}s` : formatMinutes(ev.durationSec / 60);
+
+                return (
+                  <div
+                    key={ev.id}
+                    className="bg-[#0b0d14] border border-slate-800/80 hover:border-slate-700 rounded-xl px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <span className="font-mono text-slate-500 shrink-0 w-11">{timeStr}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
+                        ev.source === 'chrome'
+                          ? 'bg-cyan-500/15 text-cyan-300'
+                          : 'bg-purple-500/15 text-purple-300'
+                      }`}>
+                        {ev.source === 'chrome' ? 'Browser' : 'Mac'}
+                      </span>
+                      <span className="font-medium text-slate-200 shrink-0 max-w-[140px] truncate">
+                        {ev.domain || ev.app}
+                      </span>
+                      <span className="text-slate-400 truncate">{ev.title}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <select
+                        value={ev.category}
+                        onChange={(e) => onRetagEvent && onRetagEvent(ev.id, e.target.value)}
+                        style={{ color: meta.color }}
+                        className="text-[11px] bg-[#131722] border border-slate-700 hover:border-slate-500 rounded-md px-2 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
+                      >
+                        {Object.entries(CATEGORY_META).map(([k, m]) => (
+                          <option key={k} value={k} className="bg-[#131722] text-slate-200">
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="font-mono text-slate-400 w-12 text-right">{durStr}</span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
       </div>
     </div>
   );

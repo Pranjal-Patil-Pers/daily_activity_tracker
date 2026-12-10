@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
-import { X, Cloud, Download, Upload, Save } from 'lucide-react';
+import { X, Cloud, Download, Upload, Save, Check, RefreshCw } from 'lucide-react';
 
-export default function SettingsModal({ data, onSaveData, onClose, onDrivePush, onDrivePull, driveBusy }) {
+export default function SettingsModal({
+  data,
+  onSaveData,
+  onClose,
+  onDrivePush,
+  onDrivePull,
+  driveBusy,
+  driveActionState = { push: 'idle', pull: 'idle' }
+}) {
   const [goals, setGoals] = useState(data.goals || {});
   const [syncConfig, setSyncConfig] = useState(data.syncConfig || {});
   const [habitsText, setHabitsText] = useState((data.goals?.defaultHabits || []).join('\n'));
@@ -117,19 +125,51 @@ export default function SettingsModal({ data, onSaveData, onClose, onDrivePush, 
                 type="button"
                 disabled={driveBusy}
                 onClick={onDrivePush}
-                className="inline-flex items-center gap-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+                className={`inline-flex items-center gap-1.5 border text-xs px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-60 ${
+                  driveActionState.push === 'success'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                    : driveActionState.push === 'error'
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+                    : 'bg-indigo-600/20 hover:bg-indigo-600/30 border-indigo-500/40 text-indigo-200'
+                }`}
               >
-                <Cloud className="w-3.5 h-3.5" />
-                Push to Google Drive Now
+                {driveActionState.push === 'loading' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : driveActionState.push === 'success' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                {driveActionState.push === 'loading'
+                  ? 'Pushing...'
+                  : driveActionState.push === 'success'
+                  ? 'Pushed to Drive!'
+                  : 'Push to Google Drive Now'}
               </button>
               <button
                 type="button"
                 disabled={driveBusy}
                 onClick={onDrivePull}
-                className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+                className={`inline-flex items-center gap-1.5 border text-xs px-3 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-60 ${
+                  driveActionState.pull === 'success'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                    : driveActionState.pull === 'error'
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                }`}
               >
-                <Download className="w-3.5 h-3.5" />
-                Pull from Google Drive
+                {driveActionState.pull === 'loading' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : driveActionState.pull === 'success' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {driveActionState.pull === 'loading'
+                  ? 'Pulling...'
+                  : driveActionState.pull === 'success'
+                  ? 'Pulled from Drive!'
+                  : 'Pull from Google Drive'}
               </button>
             </div>
           </section>
