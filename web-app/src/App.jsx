@@ -30,10 +30,10 @@ import ShareModal from './components/ShareModal.jsx';
 
 const NAV_TABS = [
   { id: 'today', label: 'Today & Check-Ins', icon: Calendar },
+  { id: 'todos', label: 'To-Do & Ideas', icon: ListTodo },
   { id: 'sql_coach', label: 'SQL Coach', icon: Database },
   { id: 'alignment', label: 'Activity Alignment', icon: Activity },
-  { id: 'reports', label: 'Goal Reports', icon: BarChart3 },
-  { id: 'todos', label: 'To-Do & Ideas', icon: ListTodo }
+  { id: 'reports', label: 'Goal Reports', icon: BarChart3 }
 ];
 
 function parseShareParams() {
