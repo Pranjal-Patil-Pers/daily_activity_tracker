@@ -10,7 +10,7 @@ import {
   computeCumulativeTotals
 } from '../data/defaultSeed.js';
 
-export default function TodayView({ data, selectedDate, onUpdateDay }) {
+export default function TodayView({ data, selectedDate, onUpdateDay, readOnly = false }) {
   const day = data.days[selectedDate];
   const cumulative = computeCumulativeTotals(data.days)[selectedDate] || {
     jobApplications: 0,
@@ -38,6 +38,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
   const [dsaDraft, setDsaDraft] = useState({ id: '', name: '', topic: '' });
 
   const updateMetrics = (patch) => {
+    if (readOnly) return;
     onUpdateDay(selectedDate, (d) => ({
       ...d,
       metrics: { ...(d.metrics || {}), ...patch }
@@ -45,6 +46,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
   };
 
   const toggleHabit = (habitLabel) => {
+    if (readOnly) return;
     onUpdateDay(selectedDate, (d) => {
       const set = new Set(d.habitsCompleted || []);
       if (set.has(habitLabel)) set.delete(habitLabel);
@@ -189,26 +191,31 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
             </div>
             <button
               type="button"
+              disabled={readOnly}
               onClick={() =>
+                !readOnly &&
                 onUpdateDay(selectedDate, (d) => ({
                   ...d,
                   status: d.status === 'completed' ? 'in_progress' : 'completed'
                 }))
               }
-              className={`text-[11px] px-2.5 py-0.5 rounded-full border cursor-pointer transition ${
+              className={`text-[11px] px-2.5 py-0.5 rounded-full border transition ${
+                readOnly ? 'cursor-default' : 'cursor-pointer'
+              } ${
                 day.status === 'completed'
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                   : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
               }`}
-              title="Click to toggle day status"
+              title={readOnly ? 'Day status' : 'Click to toggle day status'}
             >
               {day.status === 'completed' ? 'Completed' : 'In Progress'}
             </button>
           </div>
           <input
             type="text"
+            readOnly={readOnly}
             value={day.primaryTopic || ''}
-            onChange={(e) => onUpdateDay(selectedDate, (d) => ({ ...d, primaryTopic: e.target.value }))}
+            onChange={(e) => !readOnly && onUpdateDay(selectedDate, (d) => ({ ...d, primaryTopic: e.target.value }))}
             placeholder="e.g., SQL Window Functions + LC 1303, 178, 185"
             className="w-full bg-[#0b0d14]/70 border border-slate-700/70 rounded-xl px-4 py-2.5 text-base font-medium text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400"
           />
@@ -226,8 +233,9 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
               </label>
               <input
                 type="time"
+                disabled={readOnly}
                 value={day.wakeTime || ''}
-                onChange={(e) => onUpdateDay(selectedDate, (d) => ({ ...d, wakeTime: e.target.value }))}
+                onChange={(e) => !readOnly && onUpdateDay(selectedDate, (d) => ({ ...d, wakeTime: e.target.value }))}
                 className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-slate-100"
               />
             </div>
@@ -237,8 +245,9 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
               </label>
               <input
                 type="time"
+                disabled={readOnly}
                 value={day.firstFocusTime || ''}
-                onChange={(e) => onUpdateDay(selectedDate, (d) => ({ ...d, firstFocusTime: e.target.value }))}
+                onChange={(e) => !readOnly && onUpdateDay(selectedDate, (d) => ({ ...d, firstFocusTime: e.target.value }))}
                 className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-slate-100"
               />
             </div>
@@ -255,6 +264,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
           target={targets.jobApplications || 10}
           cumulative={cumulative.jobApplications}
           accent="indigo"
+          readOnly={readOnly}
           onSet={(val) => updateMetrics({ jobApplications: Math.max(0, val) })}
           onDelta={(delta) => updateMetrics({ jobApplications: Math.max(0, Number(m.jobApplications || 0) + delta) })}
         />
@@ -265,6 +275,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
           target={targets.sqlProblems || 3}
           cumulative={cumulative.sqlProblems}
           accent="cyan"
+          readOnly={readOnly}
           onSet={(val) => updateMetrics({ sqlProblems: Math.max(0, val) })}
           onDelta={(delta) => updateMetrics({ sqlProblems: Math.max(0, Number(m.sqlProblems || 0) + delta) })}
         />
@@ -275,6 +286,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
           target={targets.dsaProblems || 2}
           cumulative={cumulative.dsaProblems}
           accent="purple"
+          readOnly={readOnly}
           onSet={(val) => updateMetrics({ dsaProblems: Math.max(0, val) })}
           onDelta={(delta) => updateMetrics({ dsaProblems: Math.max(0, Number(m.dsaProblems || 0) + delta) })}
         />
@@ -284,6 +296,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
           value={m.outreachAdmin || 0}
           target={1}
           accent="amber"
+          readOnly={readOnly}
           onSet={(val) => updateMetrics({ outreachAdmin: Math.max(0, val) })}
           onDelta={(delta) => updateMetrics({ outreachAdmin: Math.max(0, Number(m.outreachAdmin || 0) + delta) })}
         />
@@ -293,7 +306,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 cols: Quick Check-In Composer & Feed */}
         <div className="lg:col-span-2 space-y-5">
-          <form onSubmit={handleAddCheckIn} className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-4">
+          {!readOnly && <form onSubmit={handleAddCheckIn} className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-white flex items-center gap-2">
                 <Flame className="w-4 h-4 text-indigo-400" />
@@ -391,7 +404,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
                 Add Check-In
               </button>
             </div>
-          </form>
+          </form>}
 
           {/* Check-Ins Timeline Feed */}
           <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5">
@@ -405,7 +418,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
             ) : (
               <div className="space-y-3">
                 {day.checkIns.map((ci) => {
-                  const isEditing = editingCiId === ci.id;
+                  const isEditing = !readOnly && editingCiId === ci.id;
                   const moodObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
                   const catObj = CATEGORY_META[ci.category] || CATEGORY_META.other;
 
@@ -498,7 +511,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
                   return (
                     <div
                       key={ci.id}
-                      onDoubleClick={() => startEditCheckIn(ci)}
+                      onDoubleClick={() => !readOnly && startEditCheckIn(ci)}
                       className="group bg-[#0b0d14]/80 border border-slate-800/90 hover:border-slate-700 rounded-xl p-3.5 flex gap-3 items-start transition"
                     >
                       <div className="min-w-[84px] text-xs font-mono text-indigo-300 pt-0.5">
@@ -527,24 +540,26 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
                         </div>
                         <p className="text-sm text-slate-200 leading-relaxed">{ci.note}</p>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => startEditCheckIn(ci)}
-                          className="text-slate-400 hover:text-indigo-300 p-1 transition cursor-pointer"
-                          title="Edit check-in"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCheckIn(ci.id)}
-                          className="text-slate-500 hover:text-rose-400 p-1 transition cursor-pointer"
-                          title="Delete check-in"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {!readOnly && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditCheckIn(ci)}
+                            className="text-slate-400 hover:text-indigo-300 p-1 transition cursor-pointer"
+                            title="Edit check-in"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCheckIn(ci.id)}
+                            className="text-slate-500 hover:text-rose-400 p-1 transition cursor-pointer"
+                            title="Delete check-in"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -567,8 +582,11 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
                 return (
                   <button
                     key={h}
+                    disabled={readOnly}
                     onClick={() => toggleHabit(h)}
-                    className={`w-full flex items-center gap-2.5 text-left px-3 py-2 rounded-xl border text-sm transition cursor-pointer ${
+                    className={`w-full flex items-center gap-2.5 text-left px-3 py-2 rounded-xl border text-sm transition ${
+                      readOnly ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       done
                         ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
                         : 'bg-[#0b0d14] border-slate-800 text-slate-300 hover:border-slate-700'
@@ -586,6 +604,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
             </div>
             <input
               type="text"
+              readOnly={readOnly}
               value={m.habitsNote || ''}
               onChange={(e) => updateMetrics({ habitsNote: e.target.value })}
               placeholder="Extra habit / movement notes..."
@@ -600,6 +619,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
               <label className="block text-[11px] text-cyan-400 mb-1">SQL Progress</label>
               <textarea
                 rows={2}
+                readOnly={readOnly}
                 value={m.sqlNote || ''}
                 onChange={(e) => updateMetrics({ sqlNote: e.target.value })}
                 placeholder="e.g., 50% Window Functions + LC 1303, 178, 185"
@@ -610,6 +630,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
               <label className="block text-[11px] text-amber-400 mb-1">Outreach / Admin</label>
               <input
                 type="text"
+                readOnly={readOnly}
                 value={m.outreachNote || ''}
                 onChange={(e) => updateMetrics({ outreachNote: e.target.value })}
                 placeholder="e.g., Submitted NGO outreach form"
@@ -624,7 +645,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
             {(m.dsaSolvedList || []).length > 0 && (
               <div className="space-y-1.5">
                 {m.dsaSolvedList.map((p, idx) =>
-                  editingDsaIdx === idx ? (
+                  !readOnly && editingDsaIdx === idx ? (
                     <div key={`${p.id}-${idx}`} className="bg-[#0b0d14] border border-indigo-500/50 rounded-lg p-2 space-y-1.5">
                       <div className="grid grid-cols-3 gap-1">
                         <input
@@ -662,48 +683,52 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
                         {p.name && <span className="text-slate-300 ml-1.5">{p.name}</span>}
                         <span className="text-slate-500 ml-1.5">· {p.topic}</span>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" onClick={() => startEditDsa(idx, p)} className="text-slate-400 hover:text-indigo-300 p-0.5 cursor-pointer" title="Edit problem">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button type="button" onClick={() => deleteDsa(idx)} className="text-slate-500 hover:text-rose-400 p-0.5 cursor-pointer" title="Delete problem">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {!readOnly && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" onClick={() => startEditDsa(idx, p)} className="text-slate-400 hover:text-indigo-300 p-0.5 cursor-pointer" title="Edit problem">
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => deleteDsa(idx)} className="text-slate-500 hover:text-rose-400 p-0.5 cursor-pointer" title="Delete problem">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )
                 )}
               </div>
             )}
-            <form onSubmit={handleAddDsaProblem} className="grid grid-cols-3 gap-1.5">
-              <input
-                type="text"
-                value={newDsaId}
-                onChange={(e) => setNewDsaId(e.target.value)}
-                placeholder="LC 178"
-                className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
-              />
-              <input
-                type="text"
-                value={newDsaName}
-                onChange={(e) => setNewDsaName(e.target.value)}
-                placeholder="Title"
-                className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
-              />
-              <input
-                type="text"
-                value={newDsaTopic}
-                onChange={(e) => setNewDsaTopic(e.target.value)}
-                placeholder="Topic"
-                className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
-              />
-              <button
-                type="submit"
-                className="col-span-3 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-200 text-xs font-medium py-1.5 rounded-lg transition cursor-pointer"
-              >
-                + Log Solved Problem
-              </button>
-            </form>
+            {!readOnly && (
+              <form onSubmit={handleAddDsaProblem} className="grid grid-cols-3 gap-1.5">
+                <input
+                  type="text"
+                  value={newDsaId}
+                  onChange={(e) => setNewDsaId(e.target.value)}
+                  placeholder="LC 178"
+                  className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
+                />
+                <input
+                  type="text"
+                  value={newDsaName}
+                  onChange={(e) => setNewDsaName(e.target.value)}
+                  placeholder="Title"
+                  className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
+                />
+                <input
+                  type="text"
+                  value={newDsaTopic}
+                  onChange={(e) => setNewDsaTopic(e.target.value)}
+                  placeholder="Topic"
+                  className="bg-[#0b0d14] border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-200"
+                />
+                <button
+                  type="submit"
+                  className="col-span-3 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-200 text-xs font-medium py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  + Log Solved Problem
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>
@@ -711,7 +736,7 @@ export default function TodayView({ data, selectedDate, onUpdateDay }) {
   );
 }
 
-function MetricCard({ icon, title, value, target, cumulative, accent, onDelta, onSet }) {
+function MetricCard({ icon, title, value, target, cumulative, accent, readOnly = false, onDelta, onSet }) {
   const pct = Math.min(100, Math.round((value / Math.max(1, target)) * 100));
   const barColors = {
     indigo: 'bg-indigo-500',
@@ -736,29 +761,35 @@ function MetricCard({ icon, title, value, target, cumulative, accent, onDelta, o
 
       <div className="flex items-end justify-between">
         <div className="flex items-baseline gap-1.5">
-          <input
-            type="number"
-            min="0"
-            value={value}
-            onChange={(e) => onSet && onSet(Number(e.target.value || 0))}
-            className="w-16 bg-transparent hover:bg-[#0b0d14] focus:bg-[#0b0d14] border border-transparent focus:border-indigo-500 rounded-lg px-1 text-3xl font-bold text-white focus:outline-none"
-          />
+          {readOnly ? (
+            <span className="px-1 text-3xl font-bold text-white">{value}</span>
+          ) : (
+            <input
+              type="number"
+              min="0"
+              value={value}
+              onChange={(e) => onSet && onSet(Number(e.target.value || 0))}
+              className="w-16 bg-transparent hover:bg-[#0b0d14] focus:bg-[#0b0d14] border border-transparent focus:border-indigo-500 rounded-lg px-1 text-3xl font-bold text-white focus:outline-none"
+            />
+          )}
           <span className="text-xs text-slate-500">/ {target} goal</span>
         </div>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => onDelta(-1)}
-            className="w-7 h-7 rounded-lg bg-[#0b0d14] border border-slate-700 hover:border-slate-500 flex items-center justify-center text-slate-300 cursor-pointer"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => onDelta(1)}
-            className="w-7 h-7 rounded-lg bg-indigo-600/25 border border-indigo-500/40 hover:bg-indigo-600/40 flex items-center justify-center text-indigo-200 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onDelta(-1)}
+              className="w-7 h-7 rounded-lg bg-[#0b0d14] border border-slate-700 hover:border-slate-500 flex items-center justify-center text-slate-300 cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onDelta(1)}
+              className="w-7 h-7 rounded-lg bg-indigo-600/25 border border-indigo-500/40 hover:bg-indigo-600/40 flex items-center justify-center text-indigo-200 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">

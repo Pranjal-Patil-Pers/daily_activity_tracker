@@ -21,6 +21,178 @@ export const CATEGORY_META = {
   other: { label: 'Other', color: '#64748b', productive: false }
 };
 
+export const TODO_CATEGORY_META = {
+  work_career: {
+    label: 'Work / Career',
+    emoji: '💼',
+    color: '#6366f1',
+    desc: 'Jobs, applications, interviews, resume, networking'
+  },
+  learning_tech: {
+    label: 'Learning / SQL / DSA',
+    emoji: '📚',
+    color: '#06b6d4',
+    desc: 'SQL, DSA, courses, technical study, interview prep'
+  },
+  personal_health: {
+    label: 'Personal / Health',
+    emoji: '🌿',
+    color: '#10b981',
+    desc: 'Exercise, walks, sleep, food, wellness, family & friends'
+  },
+  errands_admin: {
+    label: 'Errands / Admin',
+    emoji: '🧾',
+    color: '#f59e0b',
+    desc: 'Emails, bills, chores, appointments, outreach, paperwork'
+  },
+  projects_ideas: {
+    label: 'Projects / Ideas',
+    emoji: '💡',
+    color: '#a855f7',
+    desc: 'Side projects, tools, creative sparks, future ideas'
+  }
+};
+
+export function normalizeTodoCategory(cat) {
+  if (!cat) return 'errands_admin';
+  if (TODO_CATEGORY_META[cat]) return cat;
+  const legacyMap = {
+    job_search: 'work_career',
+    study_sql: 'learning_tech',
+    study_dsa: 'learning_tech',
+    breaks_movement: 'personal_health',
+    outreach_admin: 'errands_admin',
+    distraction: 'personal_health',
+    other: 'projects_ideas'
+  };
+  return legacyMap[cat] || 'errands_admin';
+}
+
+export function getTodoCategoryMeta(cat) {
+  const key = normalizeTodoCategory(cat);
+  return { id: key, ...TODO_CATEGORY_META[key] };
+}
+
+export function mergeDayPulseData(local = {}, remote = {}) {
+  const localTs = new Date(local.updatedAt || 0).getTime();
+  const remoteTs = new Date(remote.updatedAt || 0).getTime();
+  const newer = remoteTs >= localTs ? remote : local;
+  const older = remoteTs >= localTs ? local : remote;
+
+  // Merge days across all devices (Mac, Windows, Chrome, Android)
+  const mergedDays = {};
+  const allDates = new Set([
+    ...Object.keys(older.days || {}),
+    ...Object.keys(newer.days || {})
+  ]);
+
+  for (const date of allDates) {
+    const a = older.days?.[date];
+    const b = newer.days?.[date];
+    if (!a) {
+      mergedDays[date] = b;
+      continue;
+    }
+    if (!b) {
+      mergedDays[date] = a;
+      continue;
+    }
+
+    // Union activityEvents by id (preserving events from every device)
+    const evMap = new Map();
+    for (const ev of [...(a.activityEvents || []), ...(b.activityEvents || [])]) {
+      const key = ev.id || `${ev.source}-${ev.startTime}-${ev.app}-${ev.domain}`;
+      const prev = evMap.get(key);
+      if (!prev || Number(ev.durationSec || 0) >= Number(prev.durationSec || 0)) {
+        evMap.set(key, ev);
+      }
+    }
+    const mergedEvents = Array.from(evMap.values()).sort(
+      (x, y) => new Date(x.startTime) - new Date(y.startTime)
+    );
+
+    // Union checkIns by id (newer overrides edits to the same check-in)
+    const ciMap = new Map();
+    for (const ci of a.checkIns || []) ciMap.set(ci.id, ci);
+    for (const ci of b.checkIns || []) ciMap.set(ci.id, ci);
+    const mergedCheckIns = Array.from(ciMap.values()).sort((x, y) =>
+      (x.startTime || '').localeCompare(y.startTime || '')
+    );
+
+    // Union habits
+    const mergedHabits = Array.from(
+      new Set([...(a.habitsCompleted || []), ...(b.habitsCompleted || [])])
+    );
+
+    // Union DSA solved list
+    const dsaMap = new Map();
+    for (const d of [...(a.metrics?.dsaSolvedList || []), ...(b.metrics?.dsaSolvedList || [])]) {
+      dsaMap.set(`${d.id}-${d.name}`, d);
+    }
+
+    const mA = a.metrics || {};
+    const mB = b.metrics || {};
+
+    mergedDays[date] = {
+      ...a,
+      ...b,
+      primaryTopic: b.primaryTopic || a.primaryTopic || '',
+      wakeTime: b.wakeTime || a.wakeTime || '',
+      firstFocusTime: b.firstFocusTime || a.firstFocusTime || '',
+      habitsCompleted: mergedHabits,
+      checkIns: mergedCheckIns,
+      activityEvents: mergedEvents,
+      metrics: {
+        ...mA,
+        ...mB,
+        jobApplications: Math.max(Number(mA.jobApplications || 0), Number(mB.jobApplications || 0)),
+        sqlProblems: Math.max(Number(mA.sqlProblems || 0), Number(mB.sqlProblems || 0)),
+        dsaProblems: Math.max(Number(mA.dsaProblems || 0), Number(mB.dsaProblems || 0)),
+        outreachAdmin: Math.max(Number(mA.outreachAdmin || 0), Number(mB.outreachAdmin || 0)),
+        sqlNote: mB.sqlNote || mA.sqlNote || '',
+        outreachNote: mB.outreachNote || mA.outreachNote || '',
+        habitsNote: mB.habitsNote || mA.habitsNote || '',
+        dsaSolvedList: Array.from(dsaMap.values())
+      }
+    };
+  }
+
+  // Merge todos by id (newer wins on conflicts)
+  const todoMap = new Map();
+  for (const t of older.todos || []) todoMap.set(t.id, t);
+  for (const t of newer.todos || []) todoMap.set(t.id, t);
+  const mergedTodos = Array.from(todoMap.values()).sort(
+    (x, y) => new Date(y.createdAt || 0) - new Date(x.createdAt || 0)
+  );
+
+  // Merge SQL study plan (prefer newer plan if populated)
+  const mergedSqlPlan =
+    (newer.sqlStudyPlan?.modules?.length || 0) > 0
+      ? newer.sqlStudyPlan
+      : older.sqlStudyPlan || { rawPlan: '', title: '', updatedAt: null, modules: [], reviews: [] };
+
+  return {
+    ...older,
+    ...newer,
+    updatedAt: new Date().toISOString(),
+    syncConfig: {
+      ...(older.syncConfig || {}),
+      ...(newer.syncConfig || {}),
+      // Keep local device secrets/paths if missing on remote
+      googleClientId: local.syncConfig?.googleClientId || remote.syncConfig?.googleClientId || '',
+      geminiApiKey: local.syncConfig?.geminiApiKey || remote.syncConfig?.geminiApiKey || '',
+      googleApiKey: local.syncConfig?.googleApiKey || remote.syncConfig?.googleApiKey || '',
+      localDriveMirrorPath: local.syncConfig?.localDriveMirrorPath || '',
+      sharedSnapshotFileId:
+        newer.syncConfig?.sharedSnapshotFileId || older.syncConfig?.sharedSnapshotFileId || ''
+    },
+    days: mergedDays,
+    todos: mergedTodos,
+    sqlStudyPlan: mergedSqlPlan
+  };
+}
+
 export function getLocalDateString(date = new Date()) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -222,13 +394,23 @@ export function createDefaultSeed() {
       driveFolderId: '',
       driveJsonFileId: '',
       driveMarkdownFileId: '',
+      sharedSnapshotFileId: '',
       localDriveMirrorPath: '',
       googleClientId: '',
+      googleApiKey: '',
+      geminiApiKey: '',
       lastSyncedAt: null
     },
     days: {
       [today]: createEmptyDay(today)
     },
-    todos: []
+    todos: [],
+    sqlStudyPlan: {
+      title: '',
+      rawPlan: '',
+      updatedAt: null,
+      modules: [],
+      reviews: []
+    }
   };
 }

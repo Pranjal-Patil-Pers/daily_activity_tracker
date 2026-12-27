@@ -121,18 +121,19 @@ export class DayPulseStore {
     const dateStr = getLocalDateString(now);
     const day = this.ensureDay(dateStr);
 
-    const source = payload.source || 'macos';
+    const source = payload.source || (process.platform === 'win32' ? 'windows' : 'macos');
+    const device = payload.device || '';
     const app = payload.app || (source === 'chrome' ? 'Google Chrome' : 'Unknown');
     const url = payload.url || '';
     const domain = payload.domain || extractDomain(url);
     const title = payload.title || domain || app;
     const intervalSec = Math.max(1, Math.min(60, Number(payload.intervalSec || 5)));
 
-    // If Chrome extension is actively reporting, skip duplicate generic macOS Chrome window polls
+    // If Chrome extension is actively reporting, skip duplicate generic OS Chrome window polls
     if (source === 'chrome') {
       this.lastBrowserHeartbeatAt = nowMs;
     } else if (
-      source === 'macos' &&
+      (source === 'macos' || source === 'windows') &&
       !payload.isAfk &&
       app.toLowerCase().includes('chrome') &&
       nowMs - this.lastBrowserHeartbeatAt < 15000
@@ -146,6 +147,7 @@ export class DayPulseStore {
 
     this.currentActivity = {
       source,
+      device,
       app,
       title,
       url,
@@ -181,8 +183,9 @@ export class DayPulseStore {
     }
 
     events.push({
-      id: `act-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `act-${source}-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
       source,
+      device,
       app,
       title,
       url,
@@ -195,6 +198,54 @@ export class DayPulseStore {
 
     this.scheduleSave();
     return this.currentActivity;
+  }
+
+  importAndroidEvents({ events = [], todos = [], device = 'Pixel 10 Pro' } = {}) {
+    const rules = this.data.categoryRules || [];
+    let added = 0;
+
+    for (const ev of events) {
+      if (!ev || !ev.startTime) continue;
+      const dateStr = ev.date || getLocalDateString(new Date(ev.startTime));
+      const day = this.ensureDay(dateStr);
+      const list = day.activityEvents || (day.activityEvents = []);
+      const id = ev.id || `and-${ev.startTime}-${ev.app || 'app'}`;
+      if (list.some((x) => x.id === id)) continue;
+
+      const app = ev.app || 'Android App';
+      const title = ev.title || app;
+      const category =
+        ev.category || categorizeActivity({ app, title, url: ev.pkg || '', domain: '' }, rules);
+
+      list.push({
+        id,
+        source: 'android',
+        device,
+        app,
+        title,
+        url: '',
+        domain: '',
+        category,
+        startTime: ev.startTime,
+        endTime: ev.endTime || ev.startTime,
+        durationSec: Number(ev.durationSec || 0)
+      });
+      list.sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
+      added++;
+    }
+
+    let todosAdded = 0;
+    if (Array.isArray(todos) && todos.length > 0) {
+      const seen = new Set((this.data.todos || []).map((t) => t.id));
+      for (const t of todos) {
+        if (!t?.title || (t.id && seen.has(t.id))) continue;
+        this.addTodo(t);
+        todosAdded++;
+      }
+    }
+
+    if (added > 0) this.saveNow();
+    return { added, todosAdded };
   }
 
   addCheckIn({ date, startTime, endTime = '', mood = 'neutral', moodTags, energy = 3, category = 'other', note = '' }) {

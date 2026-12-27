@@ -4,12 +4,14 @@ A lightweight, privacy-first personal productivity suite combining automatic mac
 
 ## Features
 
-- **Automatic Activity Tracking (Zero Third-Party Trackers):** Tracks active macOS applications, window titles, AFK/idle time, and active Chrome tabs locally on your machine.
-- **Schedule, Mood & Activity Alignment:** Visual 3-track timeline comparing your planned schedule, manual hourly & emotional check-ins, and automatically tracked focus vs. distraction time.
+- **Automatic Multi-Device Activity Tracking (Zero Third-Party Trackers):** Tracks active apps, window titles, and AFK/idle time across **macOS**, **Windows**, **Chrome**, and **Google Pixel / Android** (`android-companion/`), with smart multi-device merging on Drive Sync.
+- **Zero-Friction Brain-Dump Capture + MCQ Categorization (UI & Agent Skill):** Press `⌘K` / `Ctrl+K` (or tap the mic button) in the web app—or tell your Antigravity agent directly—to dump any thought on top of your head. DayPulse asks a quick 1-click MCQ to file it under the right life category (`Work / Career`, `Learning / SQL / DSA`, `Personal / Health`, `Errands / Admin`, `Projects / Ideas`) and list (`Today`, `Eventually`, `Ideas`).
+- **SQL Interview Coach & Optional Video Explanation Tester:** Paste or upload any SQL study plan to get daily recommended courses and exact problems to solve. Optionally record or upload a short video/audio explaining your SQL solution—Gemini 2.5 Flash grades it like a Senior Data Engineer (Clarity, Correctness, Edge Cases, Optimization) and grills you with interactive interview follow-up questions.
+- **Read-Only Friend Accountability Sharing:** Publish a read-only accountability snapshot to Google Drive with one click (`Share` button) so a friend can view your full progress, check-ins, SQL Coach scores, and activity alignment with all edit controls and API keys locked/stripped.
+- **Schedule, Mood & Activity Alignment:** Visual 3-track timeline comparing your planned schedule, manual hourly & emotional check-ins, and automatically tracked focus vs. distraction time across Mac, Windows, Browser, and Pixel.
 - **Goal Reports & Markdown Export:** Cumulative goal scorecards, daily focus vs. distraction charts, mood distribution insights, and automatic export to a clean Markdown journal (`Daily Activity & Habit Log.md`).
 - **Native macOS Floating Desktop Widget & Menu Bar App:** Frosted-glass desktop quick-logger to record moods, check-ins, metric increments, and quick tasks/ideas in seconds.
-- **To-Do Lists & Ideas Backlog:** Organize items across **Today / Active**, **Eventually**, and **Ideas Backlog** with one-click promotion to Today.
-- **Privacy-First Google Drive Sync:** Your data stays on your local machine and in your private Google Drive—no third-party servers or central database.
+- **Privacy-First Google Drive Sync:** Your data stays on your devices and in your private Google Drive—no third-party servers or central database.
 
 ---
 
@@ -17,10 +19,12 @@ A lightweight, privacy-first personal productivity suite combining automatic mac
 
 | Directory | Description |
 | --- | --- |
-| `tracker-daemon/` | Zero-dependency Node.js local API (`127.0.0.1:43210`), native macOS active-window & AFK watcher, activity categorizer, and Markdown exporter |
-| `chrome-extension/` | Manifest V3 Chrome extension for private local tab tracking and quick check-ins |
+| `tracker-daemon/` | Zero-dependency cross-platform Node.js local API (`127.0.0.1:43210`), native **macOS** & **Windows** active-window + AFK watchers, CLI (`daypulse-cli.js`), ActivityWatch importer, and Markdown exporter |
+| `chrome-extension/` | Manifest V3 Chrome extension for private local tab tracking and quick check-ins (works on macOS & Windows) |
 | `macos-widget/` | Native SwiftUI floating desktop widget and menu bar quick-logger (`DayPulseWidget.app`) |
-| `web-app/` | React + Vite + Tailwind CSS PWA dashboard with direct browser Google Drive sync |
+| `android-companion/` | Native Kotlin + Jetpack Compose Android app for **Google Pixel 10 Pro** (`UsageStatsManager` app tracking + quick capture + 1-tap PWA/LAN sync) |
+| `web-app/` | React + Vite + Tailwind CSS PWA dashboard with Gemini AI (Brain-Dump MCQ + SQL Coach & Video Critique), Google Drive multi-device merge sync, and Read-Only Friend Sharing |
+| `.agents/skills/daypulse-capture/` | Antigravity workspace skill enabling conversational brain-dump MCQ capture & SQL interview prep directly in chat |
 
 ---
 
@@ -58,6 +62,27 @@ open macos-widget/DayPulseWidget.app
 ```
 - Appears as a draggable floating widget and a **◉ DayPulse** menu bar icon.
 - Pin above windows or keep at desktop level, log quick check-ins, increment daily metrics, or capture tasks & ideas without switching apps.
+
+### 4. Track Your Windows Laptop
+On your Windows laptop (with Node.js 20+ installed):
+```powershell
+cd tracker-daemon
+npm start
+```
+To auto-start silently on Windows login:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tracker-daemon\install-windows-startup.ps1
+```
+Load the same `chrome-extension/` in Chrome/Edge on Windows, then click **Drive Sync** in the dashboard to merge Windows, Mac, and Pixel sessions cleanly without overwriting each other.
+
+### 5. Track Your Google Pixel 10 Pro (`android-companion/`)
+1. Open `android-companion/` in Android Studio and install on your Pixel 10 Pro (or build via `./gradlew assembleDebug` and `adb install`).
+2. Grant **Usage Access** inside the app.
+3. Tap **Sync to DayPulse PWA** (or enter your LAN daemon URL) to merge your phone sessions into DayPulse.
+
+### 6. Enable Gemini AI & Friend Read-Only Sharing
+- **Gemini AI (Brain-Dump MCQ, SQL Plan Coach & Video Critique):** Paste a free Gemini API key inside **Settings (⚙)** to power multimodal video interview grading and AI study plan parsing.
+- **Read-Only Friend Accountability Link:** Click **Share** in the top bar to publish a read-only Google Drive snapshot (`daypulse-shared-snapshot.json`) with all API keys stripped. For zero-login friend access, add a Drive-restricted Google API Key in **Settings (⚙)** before copying the link.
 
 ---
 

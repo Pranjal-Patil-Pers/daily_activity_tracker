@@ -1,8 +1,9 @@
-import { createDefaultSeed, exportToMarkdown } from '../data/defaultSeed.js';
+import { createDefaultSeed, exportToMarkdown, mergeDayPulseData } from '../data/defaultSeed.js';
 
 export const DAEMON_URL = 'http://127.0.0.1:43210';
 const LOCAL_STORAGE_KEY = 'daypulse_data_v1';
 const CLIENT_ID_STORAGE_KEY = 'daypulse_google_client_id';
+const GOOGLE_API_KEY_STORAGE = 'daypulse_google_api_key';
 
 export function getSavedGoogleClientId(dataClientId = '') {
   return (
@@ -16,6 +17,23 @@ export function getSavedGoogleClientId(dataClientId = '') {
 export function saveGoogleClientId(clientId) {
   if (clientId) {
     localStorage.setItem(CLIENT_ID_STORAGE_KEY, clientId.trim());
+  }
+}
+
+export function getSavedGoogleApiKey(dataApiKey = '') {
+  return (
+    dataApiKey ||
+    localStorage.getItem(GOOGLE_API_KEY_STORAGE) ||
+    import.meta.env.VITE_GOOGLE_API_KEY ||
+    ''
+  ).trim();
+}
+
+export function saveGoogleApiKey(apiKey) {
+  if (apiKey && apiKey.trim()) {
+    localStorage.setItem(GOOGLE_API_KEY_STORAGE, apiKey.trim());
+  } else {
+    localStorage.removeItem(GOOGLE_API_KEY_STORAGE);
   }
 }
 
@@ -78,7 +96,7 @@ export function saveLocalFallback(data) {
   }
 }
 
-// --- Google Drive REST API v3 Direct Browser Sync (for multi-device PWA access) ---
+// --- Google Drive REST API v3 Direct Browser Sync & Read-Only Friend Sharing ---
 
 let googleAccessToken = null;
 
@@ -86,7 +104,7 @@ export function hasGoogleToken() {
   return Boolean(googleAccessToken);
 }
 
-export function requestGoogleDriveToken(clientId) {
+export function requestGoogleDriveToken(clientId, scope = 'https://www.googleapis.com/auth/drive') {
   return new Promise((resolve, reject) => {
     if (!clientId) {
       return reject(new Error('Add your Google OAuth Client ID in Settings -> Google Drive Sync first.'));
@@ -96,7 +114,7 @@ export function requestGoogleDriveToken(clientId) {
     }
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId.trim(),
-      scope: 'https://www.googleapis.com/auth/drive',
+      scope,
       callback: (resp) => {
         if (resp.error) return reject(new Error(resp.error_description || resp.error));
         googleAccessToken = resp.access_token;
@@ -133,7 +151,9 @@ async function driveFetch(url, options = {}) {
 }
 
 async function ensureDriveFolder(folderName) {
-  const q = encodeURIComponent(`mimeType='application/vnd.google-apps.folder' and name='${folderName.replace(/'/g, "\\'")}' and trashed=false`);
+  const q = encodeURIComponent(
+    `mimeType='application/vnd.google-apps.folder' and name='${folderName.replace(/'/g, "\\'")}' and trashed=false`
+  );
   const listRes = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`);
   const listJson = await listRes.json();
   if (listJson.files?.length > 0) return listJson.files[0].id;
@@ -151,7 +171,9 @@ async function ensureDriveFolder(folderName) {
 }
 
 async function findFileInFolder(folderId, fileName) {
-  const q = encodeURIComponent(`name='${fileName.replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`);
+  const q = encodeURIComponent(
+    `name='${fileName.replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`
+  );
   const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)`);
   const json = await res.json();
   return json.files?.[0] || null;
@@ -184,8 +206,95 @@ async function upsertDriveFile({ fileId, folderId, fileName, mimeType, content }
   return (await res.json()).id;
 }
 
-export async function pushToGoogleDrive(data) {
+/**
+ * Strips private API keys & local filesystem paths before creating a read-only snapshot for a friend.
+ */
+export function buildReadOnlySnapshot(data) {
+  return {
+    version: data.version || 1,
+    updatedAt: new Date().toISOString(),
+    readOnlySnapshot: true,
+    profile: {
+      ...(data.profile || {}),
+      name: data.profile?.name || 'DayPulse User'
+    },
+    goals: data.goals || {},
+    categoryRules: data.categoryRules || [],
+    days: data.days || {},
+    todos: data.todos || [],
+    sqlStudyPlan: data.sqlStudyPlan || { title: '', modules: [], reviews: [] }
+  };
+}
+
+export async function publishSharedSnapshot(data) {
   const cfg = data.syncConfig || {};
+  const folderName = cfg.driveFolderName || 'DayPulse Activity Tracker';
+  const folderId = cfg.driveFolderId || (await ensureDriveFolder(folderName));
+
+  let shareFileId = cfg.sharedSnapshotFileId;
+  if (!shareFileId) {
+    const existing = await findFileInFolder(folderId, 'daypulse-shared-snapshot.json');
+    if (existing) shareFileId = existing.id;
+  }
+
+  const snapshot = buildReadOnlySnapshot(data);
+  shareFileId = await upsertDriveFile({
+    fileId: shareFileId,
+    folderId,
+    fileName: 'daypulse-shared-snapshot.json',
+    mimeType: 'application/json',
+    content: JSON.stringify(snapshot, null, 2)
+  });
+
+  // Grant read-only permission ("anyone with link" reader) so friend can view without editing
+  await driveFetch(`https://www.googleapis.com/drive/v3/files/${shareFileId}/permissions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'reader', type: 'anyone' })
+  });
+
+  return {
+    fileId: shareFileId,
+    updatedData: {
+      ...data,
+      syncConfig: {
+        ...cfg,
+        driveFolderId: folderId,
+        sharedSnapshotFileId: shareFileId,
+        lastSharedAt: new Date().toISOString()
+      }
+    }
+  };
+}
+
+export async function fetchSharedSnapshot({ fileId, apiKey = '', useGoogleAuth = false, clientId = '' }) {
+  if (!fileId) throw new Error('Missing shared dashboard file ID.');
+
+  if (apiKey) {
+    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Could not load shared snapshot (${res.status}): ${txt.slice(0, 140)}`);
+    }
+    return await res.json();
+  }
+
+  if (useGoogleAuth) {
+    if (!hasGoogleToken()) {
+      await requestGoogleDriveToken(clientId, 'https://www.googleapis.com/auth/drive.readonly');
+    }
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
+    );
+    return await res.json();
+  }
+
+  throw new Error('NEEDS_AUTH_OR_KEY');
+}
+
+export async function pushToGoogleDrive(localData) {
+  const cfg = localData.syncConfig || {};
   const folderName = cfg.driveFolderName || 'DayPulse Activity Tracker';
   const folderId = cfg.driveFolderId || (await ensureDriveFolder(folderName));
 
@@ -195,16 +304,33 @@ export async function pushToGoogleDrive(data) {
     if (existing) jsonFileId = existing.id;
   }
 
+  // Smart multi-device merge: pull existing Drive file first so Mac, Windows & Pixel 10 Pro sessions never overwrite each other
+  let merged = localData;
+  if (jsonFileId) {
+    try {
+      const existingRes = await driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${jsonFileId}?alt=media`
+      );
+      const remoteData = await existingRes.json();
+      if (remoteData && remoteData.days) {
+        merged = mergeDayPulseData(localData, remoteData);
+      }
+    } catch {
+      // If remote is unreadable/new, proceed with localData
+    }
+  }
+
   const syncedAt = new Date().toISOString();
   const payloadToSave = {
-    ...data,
+    ...merged,
     syncConfig: {
-      ...cfg,
+      ...(merged.syncConfig || {}),
       driveFolderId: folderId,
       lastSyncedAt: syncedAt
     }
   };
 
+  // Strip local-only API keys from cloud sync JSON only if user prefers? No, keep private Drive copy complete, only strip on public friend snapshot.
   jsonFileId = await upsertDriveFile({
     fileId: jsonFileId,
     folderId,
@@ -214,7 +340,7 @@ export async function pushToGoogleDrive(data) {
   });
 
   // Also update the human-readable Daily Activity & Habit Log.md in Drive!
-  let mdFileId = cfg.driveMarkdownFileId;
+  let mdFileId = payloadToSave.syncConfig?.driveMarkdownFileId;
   if (!mdFileId) {
     const existingMd = await findFileInFolder(folderId, 'Daily Activity & Habit Log.md');
     if (existingMd) mdFileId = existingMd.id;
@@ -227,6 +353,23 @@ export async function pushToGoogleDrive(data) {
     content: exportToMarkdown(payloadToSave)
   });
 
+  // If a friend read-only snapshot already exists, auto-refresh it too!
+  let sharedFileId = payloadToSave.syncConfig?.sharedSnapshotFileId || '';
+  if (sharedFileId) {
+    try {
+      const snap = buildReadOnlySnapshot(payloadToSave);
+      await upsertDriveFile({
+        fileId: sharedFileId,
+        folderId,
+        fileName: 'daypulse-shared-snapshot.json',
+        mimeType: 'application/json',
+        content: JSON.stringify(snap, null, 2)
+      });
+    } catch {
+      // Non-fatal if shared file was deleted
+    }
+  }
+
   return {
     ...payloadToSave,
     syncConfig: {
@@ -234,12 +377,14 @@ export async function pushToGoogleDrive(data) {
       driveFolderId: folderId,
       driveJsonFileId: jsonFileId,
       driveMarkdownFileId: mdFileId,
+      sharedSnapshotFileId: sharedFileId,
       lastSyncedAt: syncedAt
     }
   };
 }
 
-export async function pullFromGoogleDrive(syncConfig = {}) {
+export async function pullFromGoogleDrive(localData = {}) {
+  const syncConfig = localData.syncConfig || {};
   const folderName = syncConfig.driveFolderName || 'DayPulse Activity Tracker';
   const folderId = syncConfig.driveFolderId || (await ensureDriveFolder(folderName));
   const existing = syncConfig.driveJsonFileId
@@ -247,9 +392,10 @@ export async function pullFromGoogleDrive(syncConfig = {}) {
     : await findFileInFolder(folderId, 'daypulse-data.json');
 
   if (!existing) {
-    throw new Error('No daypulse-data.json found in Google Drive yet. Push from your Mac first!');
+    throw new Error('No daypulse-data.json found in Google Drive yet. Push from your Mac or Windows machine first!');
   }
 
   const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`);
-  return await res.json();
+  const remote = await res.json();
+  return localData?.days ? mergeDayPulseData(localData, remote) : remote;
 }

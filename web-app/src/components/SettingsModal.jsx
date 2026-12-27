@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { X, Cloud, Download, Upload, Save, Check, RefreshCw } from 'lucide-react';
+import { X, Cloud, Download, Upload, Save, Check, RefreshCw, Sparkles } from 'lucide-react';
+import { getSavedGeminiApiKey, saveGeminiApiKey } from '../services/geminiService.js';
+import { getSavedGoogleApiKey, saveGoogleApiKey } from '../services/storageService.js';
 
 export default function SettingsModal({
   data,
@@ -11,7 +13,12 @@ export default function SettingsModal({
   driveActionState = { push: 'idle', pull: 'idle' }
 }) {
   const [goals, setGoals] = useState(data.goals || {});
-  const [syncConfig, setSyncConfig] = useState(data.syncConfig || {});
+  const [profileName, setProfileName] = useState(data.profile?.name || '');
+  const [syncConfig, setSyncConfig] = useState({
+    ...(data.syncConfig || {}),
+    geminiApiKey: getSavedGeminiApiKey(data.syncConfig?.geminiApiKey),
+    googleApiKey: getSavedGoogleApiKey(data.syncConfig?.googleApiKey)
+  });
   const [habitsText, setHabitsText] = useState((data.goals?.defaultHabits || []).join('\n'));
 
   const handleSave = (e) => {
@@ -21,8 +28,15 @@ export default function SettingsModal({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    saveGeminiApiKey(syncConfig.geminiApiKey || '');
+    saveGoogleApiKey(syncConfig.googleApiKey || '');
+
     onSaveData({
       ...data,
+      profile: {
+        ...(data.profile || {}),
+        name: profileName.trim()
+      },
       goals: {
         ...goals,
         defaultHabits: cleanedHabits
@@ -73,6 +87,36 @@ export default function SettingsModal({
         </div>
 
         <form onSubmit={handleSave} className="p-5 space-y-6">
+          {/* AI Coach & Voice Capture (Gemini) */}
+          <section className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              Gemini AI (Brain-Dump MCQ, SQL Plan Coach & Video Critique)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Gemini API Key (stored locally)</label>
+                <input
+                  type="password"
+                  value={syncConfig.geminiApiKey || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, geminiApiKey: e.target.value })}
+                  placeholder="AIzaSy..."
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Your Display Name (for Friend Sharing)</label>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="e.g., Pranjal"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+          </section>
+
           {/* Google Drive Sync */}
           <section className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
@@ -110,13 +154,23 @@ export default function SettingsModal({
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Mac Local Google Drive Mirror Path (Optional)</label>
+                <label className="block text-xs text-slate-400 mb-1">Mac / Windows Local Google Drive Mirror Path (Optional)</label>
                 <input
                   type="text"
                   value={syncConfig.localDriveMirrorPath || ''}
                   onChange={(e) => setSyncConfig({ ...syncConfig, localDriveMirrorPath: e.target.value })}
-                  placeholder="/Users/<you>/Library/CloudStorage/GoogleDrive-..."
+                  placeholder="/Users/<you>/Library/CloudStorage/GoogleDrive-... or G:\\My Drive\\DayPulse"
                   className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-slate-400 mb-1">Google Drive API Key (Optional — lets your friend view the read-only link with zero login)</label>
+                <input
+                  type="password"
+                  value={syncConfig.googleApiKey || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, googleApiKey: e.target.value })}
+                  placeholder="AIzaSy... (restrict to Google Drive API in Cloud Console)"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
                 />
               </div>
             </div>

@@ -1,9 +1,11 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DayPulseStore, getLocalDateString } from './store.js';
 import { startMacWatcher } from './macosWatcher.js';
+import { startWindowsWatcher } from './windowsWatcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.DAYPULSE_PORT || 43210);
@@ -89,6 +91,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: 'daypulse-daemon',
+        platform: process.platform,
+        hostname: os.hostname(),
         today: getLocalDateString(),
         currentActivity: store.currentActivity,
         updatedAt: store.data.updatedAt
@@ -120,6 +124,18 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const activity = store.recordHeartbeat({ ...body, source: 'macos' });
       return sendJson(res, 200, { ok: true, activity });
+    }
+
+    if (pathname === '/api/heartbeat/windows' && req.method === 'POST') {
+      const body = await readBody(req);
+      const activity = store.recordHeartbeat({ ...body, source: 'windows' });
+      return sendJson(res, 200, { ok: true, activity });
+    }
+
+    if (pathname === '/api/heartbeat/android' && req.method === 'POST') {
+      const body = await readBody(req);
+      const result = store.importAndroidEvents(body);
+      return sendJson(res, 200, { ok: true, ...result });
     }
 
     if (pathname === '/api/checkins' && req.method === 'POST') {
@@ -165,14 +181,28 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const watcher = startMacWatcher({
-  intervalMs: 5000,
-  onHeartbeat: (hb) => store.recordHeartbeat(hb)
-});
+const watcher =
+  process.platform === 'win32'
+    ? startWindowsWatcher({
+        intervalMs: 5000,
+        onHeartbeat: (hb) => store.recordHeartbeat(hb)
+      })
+    : process.platform === 'darwin'
+    ? startMacWatcher({
+        intervalMs: 5000,
+        onHeartbeat: (hb) => store.recordHeartbeat(hb)
+      })
+    : { stop() {} };
 
 server.listen(PORT, HOST, () => {
   console.log(`[DayPulse] Tracker daemon running at http://${HOST}:${PORT}`);
-  console.log('[DayPulse] Native macOS window + AFK watcher active (5s interval)');
+  const modeLabel =
+    process.platform === 'win32'
+      ? 'Native Windows Win32 window + AFK watcher active (5s interval)'
+      : process.platform === 'darwin'
+      ? 'Native macOS window + AFK watcher active (5s interval)'
+      : 'API & Chrome extension mode (no OS watcher on this platform)';
+  console.log(`[DayPulse] ${modeLabel}`);
 });
 
 function shutdown() {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, Monitor, Globe, Sparkles, AlertTriangle, CheckCircle, Tag } from 'lucide-react';
+import { Activity, Monitor, Globe, Smartphone, Laptop, Sparkles, AlertTriangle, CheckCircle, Tag } from 'lucide-react';
 import { CATEGORY_META, MOOD_OPTIONS, formatMinutes } from '../data/defaultSeed.js';
 
 function timeStrToMinutes(t) {
@@ -23,7 +23,7 @@ function pctOffset(mins) {
   return Math.max(0, Math.min(100, ((mins - DAY_START_MIN) / DAY_SPAN_MIN) * 100));
 }
 
-export default function AlignmentView({ data, selectedDate, daemonHealth, onRetagTarget, onRetagEvent }) {
+export default function AlignmentView({ data, selectedDate, daemonHealth, onRetagTarget, onRetagEvent, readOnly = false }) {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [eventSearch, setEventSearch] = useState('');
   const day = data.days[selectedDate];
@@ -48,7 +48,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
 
       const key = ev.domain || ev.app || 'Unknown';
       if (!byTarget[key]) {
-        byTarget[key] = { key, app: ev.app, domain: ev.domain, category: ev.category, durationSec: 0 };
+        byTarget[key] = { key, app: ev.app, domain: ev.domain, source: ev.source, category: ev.category, durationSec: 0 };
       }
       byTarget[key].durationSec += sec;
     }
@@ -233,9 +233,9 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
           </div>
         </div>
 
-        {/* Track 3: Auto-Tracked Mac & Chrome Activity */}
+        {/* Track 3: Auto-Tracked Mac, Windows, Browser & Pixel Activity */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Mac & Chrome Activity (hover any block for details)</div>
+          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Multi-Device Activity (Mac, Windows, Browser & Pixel — hover for details)</div>
           <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
             {events.map((ev) => {
               const s = isoToMinutes(ev.startTime);
@@ -333,7 +333,11 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                   <div key={item.key} className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
-                        {item.domain ? (
+                        {item.source === 'android' ? (
+                          <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : item.source === 'windows' ? (
+                          <Laptop className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        ) : item.domain ? (
                           <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         ) : (
                           <Monitor className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -341,19 +345,25 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                         <span className="text-slate-200 font-medium truncate">{item.key}</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <select
-                          value={item.category}
-                          onChange={(e) => onRetagTarget && onRetagTarget(item.key, e.target.value)}
-                          title="Change tag for this app/site (updates past events & future auto-tracking)"
-                          style={{ color: meta.color }}
-                          className="text-[11px] bg-[#0b0d14] border border-slate-700 hover:border-slate-500 rounded-md px-1.5 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
-                        >
-                          {Object.entries(CATEGORY_META).map(([k, m]) => (
-                            <option key={k} value={k} className="bg-[#131722] text-slate-200">
-                              {m.label}
-                            </option>
-                          ))}
-                        </select>
+                        {readOnly ? (
+                          <span style={{ color: meta.color }} className="text-[11px] bg-[#0b0d14] border border-slate-800 rounded-md px-1.5 py-0.5">
+                            {meta.label}
+                          </span>
+                        ) : (
+                          <select
+                            value={item.category}
+                            onChange={(e) => onRetagTarget && onRetagTarget(item.key, e.target.value)}
+                            title="Change tag for this app/site (updates past events & future auto-tracking)"
+                            style={{ color: meta.color }}
+                            className="text-[11px] bg-[#0b0d14] border border-slate-700 hover:border-slate-500 rounded-md px-1.5 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
+                          >
+                            {Object.entries(CATEGORY_META).map(([k, m]) => (
+                              <option key={k} value={k} className="bg-[#131722] text-slate-200">
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         <span className="font-mono text-slate-300 w-12 text-right">
                           {item.durationSec < 60 ? `${item.durationSec}s` : formatMinutes(item.durationSec / 60)}
                         </span>
@@ -376,10 +386,12 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Tag className="w-4 h-4 text-indigo-400" />
-              Recorded Activity Log — Re-Tag Individual Mac & Browser Events ({events.length})
+              Recorded Activity Log — Mac, Windows, Browser & Pixel ({events.length})
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Change a single event&apos;s tag (e.g., an educational YouTube video → SQL Study) without changing the rule for the whole app/site.
+              {readOnly
+                ? 'Cross-device recorded activity sessions across all connected devices.'
+                : "Change a single event's tag (e.g., an educational YouTube video → SQL Study) without changing the rule for the whole app/site."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -387,7 +399,9 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
               {[
                 { id: 'all', label: 'All' },
                 { id: 'macos', label: 'Mac' },
-                { id: 'chrome', label: 'Browser' }
+                { id: 'windows', label: 'Windows' },
+                { id: 'chrome', label: 'Browser' },
+                { id: 'android', label: 'Pixel' }
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -441,9 +455,19 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                       <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                         ev.source === 'chrome'
                           ? 'bg-cyan-500/15 text-cyan-300'
+                          : ev.source === 'android'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : ev.source === 'windows'
+                          ? 'bg-sky-500/15 text-sky-300'
                           : 'bg-purple-500/15 text-purple-300'
                       }`}>
-                        {ev.source === 'chrome' ? 'Browser' : 'Mac'}
+                        {ev.source === 'chrome'
+                          ? 'Browser'
+                          : ev.source === 'android'
+                          ? 'Pixel'
+                          : ev.source === 'windows'
+                          ? 'Windows'
+                          : 'Mac'}
                       </span>
                       <span className="font-medium text-slate-200 shrink-0 max-w-[140px] truncate">
                         {ev.domain || ev.app}
@@ -451,18 +475,24 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                       <span className="text-slate-400 truncate">{ev.title}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value={ev.category}
-                        onChange={(e) => onRetagEvent && onRetagEvent(ev.id, e.target.value)}
-                        style={{ color: meta.color }}
-                        className="text-[11px] bg-[#131722] border border-slate-700 hover:border-slate-500 rounded-md px-2 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
-                      >
-                        {Object.entries(CATEGORY_META).map(([k, m]) => (
-                          <option key={k} value={k} className="bg-[#131722] text-slate-200">
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
+                      {readOnly ? (
+                        <span style={{ color: meta.color }} className="text-[11px] bg-[#131722] border border-slate-800 rounded-md px-2 py-0.5">
+                          {meta.label}
+                        </span>
+                      ) : (
+                        <select
+                          value={ev.category}
+                          onChange={(e) => onRetagEvent && onRetagEvent(ev.id, e.target.value)}
+                          style={{ color: meta.color }}
+                          className="text-[11px] bg-[#131722] border border-slate-700 hover:border-slate-500 rounded-md px-2 py-0.5 cursor-pointer focus:outline-none focus:border-indigo-500"
+                        >
+                          {Object.entries(CATEGORY_META).map(([k, m]) => (
+                            <option key={k} value={k} className="bg-[#131722] text-slate-200">
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <span className="font-mono text-slate-400 w-12 text-right">{durStr}</span>
                     </div>
                   </div>
