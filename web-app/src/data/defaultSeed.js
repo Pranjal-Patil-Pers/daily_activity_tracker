@@ -15,6 +15,7 @@ export const CATEGORY_META = {
   job_search: { label: 'Job Search', color: '#6366f1', productive: true },
   study_sql: { label: 'SQL Study', color: '#06b6d4', productive: true },
   study_dsa: { label: 'DSA & Coding', color: '#a855f7', productive: true },
+  projects_automation: { label: 'Projects & Automation', color: '#14b8a6', productive: true },
   outreach_admin: { label: 'Outreach & Admin', color: '#f59e0b', productive: true },
   distraction: { label: 'Distraction / Media', color: '#f43f5e', productive: false },
   breaks_movement: { label: 'Breaks & Movement', color: '#10b981', productive: false },
@@ -384,7 +385,8 @@ export function createDefaultSeed() {
     categoryRules: [
       { id: 'r1', category: 'job_search', label: 'Job Search', color: '#6366f1', productive: true, patterns: ['linkedin.com/jobs', 'greenhouse.io', 'lever.co', 'myworkdayjobs.com', 'indeed.com', 'wellfound.com', 'simplify.jobs', 'resume'] },
       { id: 'r2', category: 'study_sql', label: 'SQL Study', color: '#06b6d4', productive: true, patterns: ['stratascratch', 'mode.com/sql', 'pgexercises', 'sqlbolt', 'window function', 'postgresql', 'datalemur', 'sql'] },
-      { id: 'r3', category: 'study_dsa', label: 'DSA & Coding', color: '#a855f7', productive: true, patterns: ['leetcode.com', 'neetcode.io', 'github.com', 'visual studio code', 'antigravity', 'cursor', 'terminal', 'xcode'] },
+      { id: 'r3', category: 'study_dsa', label: 'DSA & Coding', color: '#a855f7', productive: true, patterns: ['leetcode.com', 'neetcode.io'] },
+      { id: 'r7', category: 'projects_automation', label: 'Projects & Automation', color: '#14b8a6', productive: true, patterns: ['antigravity', 'daypulse', 'daily_activity_tracker', 'github.com', 'visual studio code', 'cursor', 'terminal', 'powershell', 'xcode'] },
       { id: 'r4', category: 'outreach_admin', label: 'Outreach & Admin', color: '#f59e0b', productive: true, patterns: ['mail.google.com', 'calendar.google.com', 'docs.google.com', 'drive.google.com', 'notion.so'] },
       { id: 'r5', category: 'distraction', label: 'Distraction / Media', color: '#f43f5e', productive: false, patterns: ['youtube.com', 'netflix.com', 'instagram.com', 'reddit.com', 'twitter.com', 'x.com', 'tiktok.com'] },
       { id: 'r6', category: 'breaks_movement', label: 'Away / Break', color: '#10b981', productive: false, patterns: ['afk', 'idle'] }

@@ -160,7 +160,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-[11px]">
-            {Object.entries(CATEGORY_META).slice(0, 6).map(([k, meta]) => (
+            {Object.entries(CATEGORY_META).filter(([k]) => k !== 'other').map(([k, meta]) => (
               <span key={k} className="inline-flex items-center gap-1.5 text-slate-300">
                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: meta.color }} />
                 {meta.label}
