@@ -105,7 +105,7 @@ export function startMacWatcher({ onHeartbeat, intervalMs = 5000 }) {
         onHeartbeat({
           source: 'macos',
           app: 'AFK',
-          title: `Away from keyboard (${Math.round(idleSec / 60)}m idle)`,
+          title: 'Away from keyboard',
           url: '',
           domain: '',
           isAfk: true,

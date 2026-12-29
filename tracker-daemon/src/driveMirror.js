@@ -23,6 +23,33 @@ function classifyPhoneEvent(ev, rules = []) {
   return 'other';
 }
 
+function compactDayAfkEvents(events = []) {
+  if (events.length < 2) return events;
+  const sorted = [...events].sort((x, y) => new Date(x.startTime) - new Date(y.startTime));
+  const compacted = [];
+  for (const ev of sorted) {
+    const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
+    const prev = compacted[compacted.length - 1];
+    const prevIsAfk = prev && (prev.app === 'AFK' || (prev.title || '').startsWith('Away from keyboard'));
+    if (isAfk && prevIsAfk && prev.source === ev.source) {
+      const gapSec = (new Date(ev.startTime).getTime() - new Date(prev.endTime).getTime()) / 1000;
+      if (gapSec >= -60 && gapSec <= 120) {
+        prev.title = 'Away from keyboard';
+        if (new Date(ev.endTime).getTime() > new Date(prev.endTime).getTime()) {
+          prev.endTime = ev.endTime;
+        }
+        prev.durationSec = Math.max(
+          Number(prev.durationSec || 0),
+          Math.round((new Date(prev.endTime).getTime() - new Date(prev.startTime).getTime()) / 1000)
+        );
+        continue;
+      }
+    }
+    compacted.push(isAfk ? { ...ev, title: 'Away from keyboard' } : ev);
+  }
+  return compacted;
+}
+
 function mergePhoneStats(a, b) {
   if (!a && !b) return undefined;
   return {
@@ -214,9 +241,7 @@ export function mergeDayPulseData(local, remote) {
         evMap.set(key, ev);
       }
     }
-    const mergedEvents = Array.from(evMap.values()).sort(
-      (x, y) => new Date(x.startTime) - new Date(y.startTime)
-    );
+    const mergedEvents = compactDayAfkEvents(Array.from(evMap.values()));
 
     // Union checkIns by id
     const ciMap = new Map();
@@ -320,6 +345,7 @@ export class DriveMirrorSync {
     this.deviceFile = getDeviceFileName();
     this.peerMtimes = new Map();
     this.lastWriteAt = 0;
+    this.lastWriteSig = '';
     this.lastMarkdownWriteAt = 0;
     this.lastPeerSyncAt = null;
     this.peersSynced = [];
@@ -351,15 +377,18 @@ export class DriveMirrorSync {
     if (!dir) return false;
 
     const now = Date.now();
-    if (!force && now - this.lastWriteAt < 15000) return false;
+    const sig = dataSignature(data);
+    if (!force && (sig === this.lastWriteSig || now - this.lastWriteAt < 60000)) return false;
     this.lastWriteAt = now;
+    this.lastWriteSig = sig;
 
     try {
       const targetPath = path.join(dir, this.deviceFile);
-      fs.writeFileSync(targetPath, JSON.stringify(data, null, 2), 'utf8');
+      // Compact JSON (no pretty-print whitespace) keeps Drive Desktop uploads tiny & fast
+      fs.writeFileSync(targetPath, JSON.stringify(data), 'utf8');
 
-      // Also refresh human-readable Markdown log at most once every 60s
-      if (force || now - this.lastMarkdownWriteAt >= 60000) {
+      // Also refresh human-readable Markdown log at most once every 120s
+      if (force || now - this.lastMarkdownWriteAt >= 120000) {
         this.lastMarkdownWriteAt = now;
         const mdPath = path.join(dir, 'Daily Activity & Habit Log.md');
         fs.writeFileSync(mdPath, exportToMarkdown(data), 'utf8');

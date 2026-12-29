@@ -49,8 +49,50 @@ export class DayPulseStore {
       this.saveNow();
     }
     this.ensureDay(getLocalDateString());
+    this.compactAfkEvents();
     // Immediately pull any peer device files from Google Drive for Desktop & publish our device file
     this.syncWithDriveMirror({ forceWrite: true });
+  }
+
+  /**
+   * Collapses consecutive 1-minute AFK entries created by older watcher versions
+   * into single continuous AFK blocks (shrinks bloated 12MB JSON down to ~300KB).
+   */
+  compactAfkEvents() {
+    let removed = 0;
+    for (const day of Object.values(this.data.days || {})) {
+      const evs = day.activityEvents || [];
+      if (evs.length < 2) continue;
+      const compacted = [];
+      for (const ev of evs) {
+        const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
+        const prev = compacted[compacted.length - 1];
+        const prevIsAfk = prev && (prev.app === 'AFK' || (prev.title || '').startsWith('Away from keyboard'));
+        if (isAfk && prevIsAfk && prev.source === ev.source) {
+          const gapSec = (new Date(ev.startTime).getTime() - new Date(prev.endTime).getTime()) / 1000;
+          if (gapSec >= -60 && gapSec <= 120) {
+            prev.title = 'Away from keyboard';
+            if (new Date(ev.endTime).getTime() > new Date(prev.endTime).getTime()) {
+              prev.endTime = ev.endTime;
+            }
+            prev.durationSec = Math.max(
+              Number(prev.durationSec || 0) + Number(ev.durationSec || 0),
+              Math.round((new Date(prev.endTime).getTime() - new Date(prev.startTime).getTime()) / 1000)
+            );
+            removed++;
+            continue;
+          }
+        }
+        compacted.push(isAfk ? { ...ev, title: 'Away from keyboard' } : ev);
+      }
+      if (compacted.length !== evs.length) {
+        day.activityEvents = compacted;
+      }
+    }
+    if (removed > 0) {
+      console.log(`[DayPulse] Compacted ${removed} fragmented AFK events.`);
+      this.saveNow({ forceMirror: true });
+    }
   }
 
   ensureDay(dateStr) {
@@ -174,11 +216,13 @@ export class DayPulseStore {
     if (last) {
       const lastEndMs = new Date(last.endTime).getTime();
       const gapSec = (nowMs - lastEndMs) / 1000;
+      const bothAfk = last.app === 'AFK' && app === 'AFK' && last.source === source;
       const sameTarget =
-        last.source === source &&
-        last.app === app &&
-        last.category === category &&
-        (domain ? last.domain === domain : last.title === title);
+        bothAfk ||
+        (last.source === source &&
+          last.app === app &&
+          last.category === category &&
+          (domain ? last.domain === domain : last.title === title));
 
       if (sameTarget && gapSec >= -5 && gapSec <= 45) {
         last.endTime = nowIso;

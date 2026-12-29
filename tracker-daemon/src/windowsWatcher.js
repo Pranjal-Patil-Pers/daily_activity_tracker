@@ -123,7 +123,7 @@ export function startWindowsWatcher({ onHeartbeat, intervalMs = 5000 }) {
           source: 'windows',
           device: deviceName,
           app: 'AFK',
-          title: `Away from keyboard (${Math.round(snap.idleSec / 60)}m idle)`,
+          title: 'Away from keyboard',
           url: '',
           domain: '',
           isAfk: true,
