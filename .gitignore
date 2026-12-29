@@ -7,4 +7,5 @@ macos-widget/.build/
 macos-widget/DayPulseWidget.app/
 tracker-daemon/data/daypulse-data.json
 tracker-daemon/data/Daily Activity & Habit Log.md
+tracker-daemon/start-hidden.vbs
 data/

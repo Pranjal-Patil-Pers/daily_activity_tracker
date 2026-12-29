@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ServerJs = Join-Path $ScriptDir "src\server.js"
 $NodeExe = (Get-Command node.exe -ErrorAction Stop).Source
+$VbsLauncher = Join-Path $ScriptDir "start-hidden.vbs"
 $TaskName = "DayPulseTrackerDaemon"
 
 if (-not (Test-Path $ServerJs)) {
@@ -15,14 +16,25 @@ if (-not (Test-Path $ServerJs)) {
   exit 1
 }
 
-# Remove existing task if present
+# Create a tiny VBScript wrapper so node.exe runs completely hidden (no console window)
+$vbsContent = @"
+Set WshShell = CreateObject("WScript.Shell")
+WshShell.CurrentDirectory = "$ScriptDir"
+WshShell.Run """$NodeExe"" ""$ServerJs""", 0, False
+"@
+Set-Content -Path $VbsLauncher -Value $vbsContent -Encoding ASCII
+
+# Remove existing task and any running DayPulse node process if present
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) {
   Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
 }
+Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object { $_.CommandLine -like "*tracker-daemon*server.js*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-$Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$ServerJs`"" -WorkingDirectory $ScriptDir
+$Action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$VbsLauncher`"" -WorkingDirectory $ScriptDir
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $Settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries `
