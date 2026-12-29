@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer DayPulse activity ring (inside safe 66dp adaptive zone) -->
+    <path
+        android:pathData="M54,28 A26,26 0 1,0 80,54"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FF818CF8"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Accent teal completion arc -->
+    <path
+        android:pathData="M54,28 A26,26 0 0,1 80,54"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FF2DD4BF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Heartbeat / activity pulse wave across center -->
+    <path
+        android:pathData="M36,55 L44,55 L49,42 L55,66 L61,48 L65,55 L72,55"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Focus spark dot at top-right of ring -->
+    <path
+        android:pathData="M73,31 A3.5,3.5 0 1,0 73,38 A3.5,3.5 0 1,0 73,31 Z"
+        android:fillColor="#FF34D399" />
+</vector>
