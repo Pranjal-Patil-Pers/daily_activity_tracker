@@ -114,7 +114,7 @@ class SyncWorker(
 
     companion object {
         private const val PERIODIC_WORK_NAME = "daypulse_phone_periodic_sync"
-        private const val IMMEDIATE_WORK_NAME = "daypulse_phone_immediate_sync"
+        const val IMMEDIATE_WORK_NAME = "daypulse_phone_immediate_sync"
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()

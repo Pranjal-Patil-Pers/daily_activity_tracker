@@ -22,6 +22,7 @@ const DRIVE_FOLDER_NAME = 'DayPulse Activity Tracker';
 const PHONE_FILE_NAME = 'device-phone.json';
 
 function doPost(e) {
+  const lock = LockService.getScriptLock();
   try {
     if (!e || !e.postData || !e.postData.contents) {
       return jsonResponse({ ok: false, error: 'Empty request body' });
@@ -31,6 +32,9 @@ function doPost(e) {
     if (!payload.token || payload.token !== SYNC_TOKEN) {
       return jsonResponse({ ok: false, error: 'Unauthorized: invalid sync token' });
     }
+
+    // Serialize concurrent requests so Drive never creates duplicate device-phone.json files
+    lock.waitLock(15000);
 
     const folder = getOrCreateFolder(DRIVE_FOLDER_NAME);
     const toStore = {
@@ -45,6 +49,10 @@ function doPost(e) {
     if (existingFiles.hasNext()) {
       const file = existingFiles.next();
       file.setContent(content);
+      // Clean up any accidental duplicates if present
+      while (existingFiles.hasNext()) {
+        existingFiles.next().setTrashed(true);
+      }
     } else {
       folder.createFile(PHONE_FILE_NAME, content, MimeType.PLAIN_TEXT);
     }
@@ -64,6 +72,10 @@ function doPost(e) {
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (_) {}
   }
 }
 

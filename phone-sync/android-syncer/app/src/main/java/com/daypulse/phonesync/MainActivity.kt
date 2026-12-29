@@ -2,12 +2,16 @@ package com.daypulse.phonesync
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -17,14 +21,19 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 
 class MainActivity : Activity() {
 
     private lateinit var accessLabel: TextView
     private lateinit var statusLabel: TextView
     private lateinit var grantBtn: Button
+    private lateinit var saveBtn: Button
     private lateinit var urlInput: EditText
     private lateinit var tokenInput: EditText
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pollRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +110,7 @@ class MainActivity : Activity() {
         tokenInput = styledInput("Same SYNC_TOKEN as in Code.gs", true)
         configCard.addView(tokenInput, inputParams())
 
-        val saveBtn = styledButton("Save & Start 15-Min Background Sync", "#4F46E5").apply {
+        saveBtn = styledButton("Save & Start 15-Min Background Sync", "#4F46E5").apply {
             setOnClickListener {
                 val u = urlInput.text.toString().trim()
                 val t = tokenInput.text.toString().trim()
@@ -112,8 +121,9 @@ class MainActivity : Activity() {
                 SyncPrefs.saveConfig(this@MainActivity, u, t)
                 SyncWorker.schedulePeriodic(this@MainActivity)
                 SyncWorker.runNow(this@MainActivity)
-                Toast.makeText(this@MainActivity, "Background sync scheduled & running now!", Toast.LENGTH_SHORT).show()
-                refreshUi()
+                setSyncingUi(true)
+                Toast.makeText(this@MainActivity, "Syncing now...", Toast.LENGTH_SHORT).show()
+                pollSyncCompletion()
             }
         }
         configCard.addView(saveBtn)
@@ -144,6 +154,38 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+    }
+
+    override fun onDestroy() {
+        pollRunnable?.let { mainHandler.removeCallbacks(it) }
+        super.onDestroy()
+    }
+
+    private fun setSyncingUi(syncing: Boolean) {
+        saveBtn.isEnabled = !syncing
+        saveBtn.alpha = if (syncing) 0.6f else 1.0f
+        saveBtn.text = if (syncing) "Syncing to Google Drive..." else "Save & Start 15-Min Background Sync"
+    }
+
+    private fun pollSyncCompletion(attempts: Int = 0) {
+        pollRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            val infos = runCatching {
+                WorkManager.getInstance(this).getWorkInfosForUniqueWork(SyncWorker.IMMEDIATE_WORK_NAME).get()
+            }.getOrNull()
+            val running = infos?.any {
+                it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
+            } ?: false
+
+            refreshUi()
+            if (running && attempts < 20) {
+                pollSyncCompletion(attempts + 1)
+            } else {
+                setSyncingUi(false)
+            }
+        }
+        pollRunnable = r
+        mainHandler.postDelayed(r, 800L)
     }
 
     /**
@@ -237,10 +279,16 @@ class MainActivity : Activity() {
         setTextColor(Color.WHITE)
         textSize = 13f
         isAllCaps = false
-        background = GradientDrawable().apply {
+        val shape = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
             cornerRadius = dp(10).toFloat()
         }
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor("#44FFFFFF")),
+            shape,
+            shape
+        )
+        stateListAnimator = null
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
