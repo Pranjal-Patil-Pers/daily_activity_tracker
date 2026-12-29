@@ -344,11 +344,18 @@ export class DriveMirrorSync {
     this.mirrorDir = '';
     this.deviceFile = getDeviceFileName();
     this.peerMtimes = new Map();
+    this.cloudPeerVersions = new Map();
     this.lastWriteAt = 0;
     this.lastWriteSig = '';
+    this.lastCloudWriteAt = 0;
+    this.lastCloudWriteSig = '';
     this.lastMarkdownWriteAt = 0;
     this.lastPeerSyncAt = null;
+    this.lastCloudSyncAt = null;
+    this.lastCloudError = '';
     this.peersSynced = [];
+    this.cloudPeersSynced = [];
+    this.cloudBusy = false;
   }
 
   resolve(data) {
@@ -358,13 +365,20 @@ export class DriveMirrorSync {
     return this.mirrorDir;
   }
 
-  getStatus() {
+  getStatus(data = null) {
+    const cloudUrl = (data?.syncConfig?.appsScriptSyncUrl || '').trim();
+    const cloudToken = (data?.syncConfig?.appsScriptSyncToken || '').trim();
+    const cloudConfigured = cloudUrl.startsWith('https://') && Boolean(cloudToken);
     return {
-      active: Boolean(this.mirrorDir),
+      active: Boolean(this.mirrorDir) || cloudConfigured,
+      localActive: Boolean(this.mirrorDir),
+      cloudActive: cloudConfigured,
       path: this.mirrorDir,
       deviceFile: this.deviceFile,
       lastPeerSyncAt: this.lastPeerSyncAt,
-      peersSynced: this.peersSynced
+      lastCloudSyncAt: this.lastCloudSyncAt,
+      lastCloudError: this.lastCloudError,
+      peersSynced: Array.from(new Set([...this.peersSynced, ...this.cloudPeersSynced]))
     };
   }
 
@@ -452,5 +466,95 @@ export class DriveMirrorSync {
     this.lastPeerSyncAt = new Date().toISOString();
     const afterSig = dataSignature(merged);
     return { changed: afterSig !== beforeSig, merged };
+  }
+
+  /**
+   * Direct HTTPS sync via the user's private Google Apps Script bridge.
+   * Pulls peer device-*.json files (e.g. device-phone.json, device-windows.json) directly
+   * from Google Drive Cloud and uploads this machine's compact device-*.json — completely
+   * bypassing macOS/Windows Google Drive for Desktop sync delays!
+   */
+  async syncWithCloudBridge(currentData, { forceWrite = false } = {}) {
+    const url = (currentData?.syncConfig?.appsScriptSyncUrl || '').trim();
+    const token = (currentData?.syncConfig?.appsScriptSyncToken || '').trim();
+    if (!url.startsWith('https://') || !token) {
+      return { changed: false, merged: currentData };
+    }
+    if (this.cloudBusy) return { changed: false, merged: currentData };
+    this.cloudBusy = true;
+
+    try {
+      const beforeSig = dataSignature(currentData);
+      let merged = currentData;
+      const syncedNames = [];
+
+      // 1. List peer device-*.json files directly in Google Drive Cloud
+      const sep = url.includes('?') ? '&' : '?';
+      const listRes = await fetch(`${url}${sep}token=${encodeURIComponent(token)}&list=1`, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(15000)
+      });
+      if (listRes.ok) {
+        const listJson = await listRes.json().catch(() => null);
+        if (listJson?.ok && Array.isArray(listJson.files)) {
+          for (const f of listJson.files) {
+            if (!f?.name || f.name === this.deviceFile) continue;
+            const prevVer = this.cloudPeerVersions.get(f.name) || '';
+            if (f.updatedAt && f.updatedAt === prevVer) {
+              syncedNames.push(f.name);
+              continue;
+            }
+            const fileRes = await fetch(
+              `${url}${sep}token=${encodeURIComponent(token)}&file=${encodeURIComponent(f.name)}`,
+              { redirect: 'follow', signal: AbortSignal.timeout(20000) }
+            );
+            if (fileRes.ok) {
+              const parsed = await fileRes.json().catch(() => null);
+              if (parsed && parsed.days) {
+                merged = mergeDayPulseData(merged, parsed);
+                this.cloudPeerVersions.set(f.name, f.updatedAt || String(Date.now()));
+                syncedNames.push(f.name);
+              }
+            }
+          }
+        }
+      }
+
+      // 2. Push this machine's device-*.json directly to Drive Cloud if changed (max once per 60s)
+      const now = Date.now();
+      const afterSig = dataSignature(merged);
+      if (forceWrite || (afterSig !== this.lastCloudWriteSig && now - this.lastCloudWriteAt >= 60000)) {
+        const postRes = await fetch(url, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            fileName: this.deviceFile,
+            data: merged
+          }),
+          signal: AbortSignal.timeout(25000)
+        });
+        // Follow Apps Script 302 redirect with GET cleanly
+        if (postRes.status >= 300 && postRes.status < 400) {
+          const loc = postRes.headers.get('location');
+          if (loc) {
+            await fetch(loc, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(15000) }).catch(() => {});
+          }
+        }
+        this.lastCloudWriteAt = now;
+        this.lastCloudWriteSig = afterSig;
+      }
+
+      this.cloudPeersSynced = syncedNames;
+      this.lastCloudSyncAt = new Date().toISOString();
+      this.lastCloudError = '';
+      return { changed: afterSig !== beforeSig, merged };
+    } catch (err) {
+      this.lastCloudError = err.message || 'Cloud sync failed';
+      return { changed: false, merged: currentData };
+    } finally {
+      this.cloudBusy = false;
+    }
   }
 }

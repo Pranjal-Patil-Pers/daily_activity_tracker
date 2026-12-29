@@ -1,25 +1,23 @@
 /**
- * DayPulse Phone Sync — Private Google Apps Script Webhook
+ * DayPulse Multi-Device Sync — Private Google Apps Script Bridge
  *
- * Receives background UsageStatsManager sessions (last 3 days) + Digital Wellbeing
- * unlocks/notifications from your Pixel 10 Pro and writes `device-phone.json`
- * directly into your `DayPulse Activity Tracker` folder in Google Drive.
+ * Powers automatic 3-way cloud sync directly inside your Google Drive
+ * `DayPulse Activity Tracker` folder — zero dependency on Google Drive for Desktop:
+ *   - Pixel 10 Pro POSTs `device-phone.json` (last 3 days + unlocks/notifications)
+ *   - Mac & Windows daemons POST `device-macos.json` / `device-windows.json`
+ *     and GET peer `device-*.json` files directly over HTTPS every 60s.
  *
- * Your Mac & Windows DayPulse daemons automatically detect and merge `device-phone.json`
- * every 30 seconds via Google Drive for Desktop.
- *
- * ONE-TIME DEPLOY (1 minute):
- * 1. Open https://script.google.com/ -> New project -> name it "DayPulse Phone Sync".
- * 2. Paste this entire file into Code.gs and replace CHANGE_ME_TO_A_LONG_RANDOM_SECRET below.
- * 3. Click Deploy -> New deployment -> Type: Web app:
- *      - Execute as: Me (patilpranjal248@gmail.com)
- *      - Who has access: Anyone   (protected by your secret SYNC_TOKEN below)
- * 4. Authorize Drive access once and copy the Web App URL (ends in /exec).
+ * DEPLOY / UPDATE:
+ * 1. Open https://script.google.com/ -> your DayPulse project -> paste this Code.gs.
+ * 2. Keep your chosen secret string in SYNC_TOKEN below.
+ * 3. First time: Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone).
+ *    Updating existing script (keeps the SAME /exec URL!):
+ *    Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
  */
 
 const SYNC_TOKEN = 'CHANGE_ME_TO_A_LONG_RANDOM_SECRET';
 const DRIVE_FOLDER_NAME = 'DayPulse Activity Tracker';
-const PHONE_FILE_NAME = 'device-phone.json';
+const DEFAULT_PHONE_FILE = 'device-phone.json';
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -33,19 +31,30 @@ function doPost(e) {
       return jsonResponse({ ok: false, error: 'Unauthorized: invalid sync token' });
     }
 
-    // Serialize concurrent requests so Drive never creates duplicate device-phone.json files
+    // Serialize concurrent requests so Drive never creates duplicate device-*.json files
     lock.waitLock(15000);
 
     const folder = getOrCreateFolder(DRIVE_FOLDER_NAME);
-    const toStore = {
-      partialDeviceOnly: true,
-      device: payload.device || 'Pixel 10 Pro',
-      updatedAt: payload.updatedAt || new Date().toISOString(),
-      days: payload.days || {}
-    };
 
-    const content = JSON.stringify(toStore, null, 2);
-    const existingFiles = folder.getFilesByName(PHONE_FILE_NAME);
+    // Support both Pixel format ({ token, device, updatedAt, days }) and
+    // Mac/Windows daemon format ({ token, fileName: "device-macos.json", data: {...} })
+    let fileName = DEFAULT_PHONE_FILE;
+    let toStore = null;
+
+    if (payload.fileName && /^device-[a-z0-9_-]+\.json$/i.test(payload.fileName) && payload.data) {
+      fileName = payload.fileName;
+      toStore = payload.data;
+    } else {
+      toStore = {
+        partialDeviceOnly: true,
+        device: payload.device || 'Pixel 10 Pro',
+        updatedAt: payload.updatedAt || new Date().toISOString(),
+        days: payload.days || {}
+      };
+    }
+
+    const content = JSON.stringify(toStore);
+    const existingFiles = folder.getFilesByName(fileName);
     if (existingFiles.hasNext()) {
       const file = existingFiles.next();
       file.setContent(content);
@@ -54,21 +63,14 @@ function doPost(e) {
         existingFiles.next().setTrashed(true);
       }
     } else {
-      folder.createFile(PHONE_FILE_NAME, content, MimeType.PLAIN_TEXT);
+      folder.createFile(fileName, content, MimeType.PLAIN_TEXT);
     }
-
-    let eventCount = 0;
-    Object.keys(toStore.days).forEach(function (d) {
-      const evs = toStore.days[d].activityEvents || [];
-      eventCount += evs.length;
-    });
 
     return jsonResponse({
       ok: true,
-      savedFile: PHONE_FILE_NAME,
-      days: Object.keys(toStore.days).length,
-      events: eventCount,
-      updatedAt: toStore.updatedAt
+      savedFile: fileName,
+      days: Object.keys((toStore && toStore.days) || {}).length,
+      updatedAt: (toStore && toStore.updatedAt) || new Date().toISOString()
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
@@ -79,8 +81,54 @@ function doPost(e) {
   }
 }
 
-function doGet() {
-  return jsonResponse({ ok: true, service: 'DayPulse Phone Sync Webhook' });
+/**
+ * Direct HTTPS reads for Mac & Windows daemons (bypasses Google Drive Desktop lag):
+ *   GET ?token=...&list=1                -> list all device-*.json files with lastUpdated timestamps
+ *   GET ?token=...&file=device-phone.json -> return the raw JSON contents of that file
+ */
+function doGet(e) {
+  try {
+    const params = (e && e.parameter) || {};
+    if (!params.token) {
+      return jsonResponse({ ok: true, service: 'DayPulse Multi-Device Sync Bridge' });
+    }
+    if (params.token !== SYNC_TOKEN) {
+      return jsonResponse({ ok: false, error: 'Unauthorized: invalid sync token' });
+    }
+
+    const folder = getOrCreateFolder(DRIVE_FOLDER_NAME);
+
+    if (params.list === '1') {
+      const files = [];
+      const iter = folder.getFiles();
+      while (iter.hasNext()) {
+        const f = iter.next();
+        const name = f.getName();
+        if (/^device-[a-z0-9_-]+\.json$/i.test(name)) {
+          files.push({
+            name: name,
+            updatedAt: f.getLastUpdated().toISOString(),
+            size: f.getSize()
+          });
+        }
+      }
+      return jsonResponse({ ok: true, files: files });
+    }
+
+    if (params.file && /^device-[a-z0-9_-]+\.json$/i.test(params.file)) {
+      const iter = folder.getFilesByName(params.file);
+      if (!iter.hasNext()) {
+        return jsonResponse({ ok: false, error: 'File not found: ' + params.file });
+      }
+      const f = iter.next();
+      return ContentService.createTextOutput(f.getBlob().getDataAsString())
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    return jsonResponse({ ok: true, service: 'DayPulse Multi-Device Sync Bridge' });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: String(err) });
+  }
 }
 
 function getOrCreateFolder(name) {

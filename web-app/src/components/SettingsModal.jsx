@@ -179,6 +179,26 @@ export default function SettingsModal({
                   className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
                 />
               </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Apps Script Auto-Sync URL (Mac ↔ Windows ↔ Pixel)</label>
+                <input
+                  type="text"
+                  value={syncConfig.appsScriptSyncUrl || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, appsScriptSyncUrl: e.target.value.trim() })}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Apps Script Secret Sync Token</label>
+                <input
+                  type="password"
+                  value={syncConfig.appsScriptSyncToken || ''}
+                  onChange={(e) => setSyncConfig({ ...syncConfig, appsScriptSyncToken: e.target.value.trim() })}
+                  placeholder="Same SYNC_TOKEN as in Code.gs"
+                  className="w-full bg-[#0b0d14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"
+                />
+              </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs text-slate-400 mb-1">Google Drive API Key (Optional — lets your friend view the read-only link with zero login)</label>
                 <input

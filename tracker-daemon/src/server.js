@@ -95,7 +95,7 @@ const server = http.createServer(async (req, res) => {
         hostname: os.hostname(),
         today: getLocalDateString(),
         currentActivity: store.currentActivity,
-        driveMirror: store.driveMirror.getStatus(),
+        driveMirror: store.driveMirror.getStatus(store.data),
         updatedAt: store.data.updatedAt
       });
     }
@@ -195,14 +195,22 @@ const watcher =
       })
     : { stop() {} };
 
-// Background Google Drive for Desktop peer sync (merges device-macos.json <-> device-windows.json every 30s)
+// Background Google Drive Desktop + direct HTTPS Apps Script Cloud Bridge peer sync
 const mirrorTimer = setInterval(() => {
   try {
     store.syncWithDriveMirror();
   } catch (err) {
     console.error('[DayPulse] Drive mirror sync error:', err.message);
   }
+  store.syncWithCloudBridge().catch((err) => {
+    console.error('[DayPulse] Cloud bridge sync error:', err.message);
+  });
 }, 30000);
+
+// Initial cloud bridge sync on startup (if configured)
+setTimeout(() => {
+  store.syncWithCloudBridge({ forceWrite: false }).catch(() => {});
+}, 2500);
 
 server.listen(PORT, HOST, () => {
   console.log(`[DayPulse] Tracker daemon running at http://${HOST}:${PORT}`);
@@ -213,9 +221,9 @@ server.listen(PORT, HOST, () => {
       ? 'Native macOS window + AFK watcher active (5s interval)'
       : 'API & Chrome extension mode (no OS watcher on this platform)';
   console.log(`[DayPulse] ${modeLabel}`);
-  const mirrorStatus = store.driveMirror.getStatus();
+  const mirrorStatus = store.driveMirror.getStatus(store.data);
   if (mirrorStatus.active) {
-    console.log(`[DayPulse] Google Drive Desktop auto-sync active: ${mirrorStatus.path} (${mirrorStatus.deviceFile})`);
+    console.log(`[DayPulse] Auto-sync active: local=${mirrorStatus.path || 'none'}, cloudBridge=${mirrorStatus.cloudActive} (${mirrorStatus.deviceFile})`);
   }
 });
 

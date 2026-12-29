@@ -150,12 +150,22 @@ export class DayPulseStore {
     if (changed) {
       this.data = merged;
       this.saveNow({ forceMirror: true });
-      return { changed: true, mirror: this.driveMirror.getStatus() };
+      return { changed: true, mirror: this.driveMirror.getStatus(this.data) };
     }
     if (forceWrite) {
       this.driveMirror.writeLocalDevice(this.data, { force: true });
     }
-    return { changed: false, mirror: this.driveMirror.getStatus() };
+    return { changed: false, mirror: this.driveMirror.getStatus(this.data) };
+  }
+
+  async syncWithCloudBridge({ forceWrite = false } = {}) {
+    const { changed, merged } = await this.driveMirror.syncWithCloudBridge(this.data, { forceWrite });
+    if (changed) {
+      this.data = merged;
+      this.saveNow({ forceMirror: false });
+      return { changed: true, mirror: this.driveMirror.getStatus(this.data) };
+    }
+    return { changed: false, mirror: this.driveMirror.getStatus(this.data) };
   }
 
   replaceAll(newData) {
@@ -165,6 +175,8 @@ export class DayPulseStore {
       updatedAt: new Date().toISOString()
     };
     this.saveNow({ forceMirror: true });
+    // Trigger immediate cloud bridge sync when settings/data are saved
+    this.syncWithCloudBridge({ forceWrite: true }).catch(() => {});
     return this.data;
   }
 
