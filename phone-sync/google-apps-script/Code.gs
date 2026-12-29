@@ -1,15 +1,18 @@
 /**
  * DayPulse Multi-Device Sync — Private Google Apps Script Bridge
  *
- * Powers automatic 3-way cloud sync directly inside your Google Drive
+ * Powers automatic 4-way cloud sync directly inside your Google Drive
  * `DayPulse Activity Tracker` folder — zero dependency on Google Drive for Desktop:
  *   - Pixel 10 Pro POSTs `device-phone.json` (last 3 days + unlocks/notifications)
  *   - Mac & Windows daemons POST `device-macos.json` / `device-windows.json`
- *     and GET peer `device-*.json` files directly over HTTPS every 60s.
+ *     and GET peer `device-*.json` files directly over HTTPS every 30-60s.
+ *   - Hosted Phone Browser (`github.io`) auto-pulls & POSTs `device-web.json`.
+ *   - Automatically refreshes `daypulse-shared-snapshot.json` (if already published)
+ *     in place with all API keys/tokens stripped so your friend's link stays live.
  *
  * DEPLOY / UPDATE:
  * 1. Open https://script.google.com/ -> your DayPulse project -> paste this Code.gs.
- * 2. Keep your chosen secret string in SYNC_TOKEN below.
+ * 2. Keep your chosen secret string in SYNC_TOKEN below (do NOT commit your real secret to a public git repo).
  * 3. First time: Deploy -> New deployment -> Web app (Execute as: Me, Access: Anyone).
  *    Updating existing script (keeps the SAME /exec URL!):
  *    Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
@@ -18,6 +21,7 @@
 const SYNC_TOKEN = 'CHANGE_ME_TO_A_LONG_RANDOM_SECRET';
 const DRIVE_FOLDER_NAME = 'DayPulse Activity Tracker';
 const DEFAULT_PHONE_FILE = 'device-phone.json';
+const SHARED_SNAPSHOT_FILE = 'daypulse-shared-snapshot.json';
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -37,7 +41,7 @@ function doPost(e) {
     const folder = getOrCreateFolder(DRIVE_FOLDER_NAME);
 
     // Support both Pixel format ({ token, device, updatedAt, days }) and
-    // Mac/Windows daemon format ({ token, fileName: "device-macos.json", data: {...} })
+    // Mac/Windows/Web format ({ token, fileName: "device-macos.json", data: {...} })
     let fileName = DEFAULT_PHONE_FILE;
     let toStore = null;
 
@@ -66,6 +70,15 @@ function doPost(e) {
       folder.createFile(fileName, content, MimeType.PLAIN_TEXT);
     }
 
+    // Auto-refresh read-only friend snapshot in place if already published (all private keys stripped)
+    if (!toStore.partialDeviceOnly && toStore.days) {
+      const snapIter = folder.getFilesByName(SHARED_SNAPSHOT_FILE);
+      if (snapIter.hasNext()) {
+        const snapFile = snapIter.next();
+        snapFile.setContent(JSON.stringify(buildReadOnlySnapshot(toStore)));
+      }
+    }
+
     return jsonResponse({
       ok: true,
       savedFile: fileName,
@@ -82,7 +95,7 @@ function doPost(e) {
 }
 
 /**
- * Direct HTTPS reads for Mac & Windows daemons (bypasses Google Drive Desktop lag):
+ * Direct HTTPS reads for Mac, Windows, and hosted Web PWA:
  *   GET ?token=...&list=1                -> list all device-*.json files with lastUpdated timestamps
  *   GET ?token=...&file=device-phone.json -> return the raw JSON contents of that file
  */
@@ -129,6 +142,25 @@ function doGet(e) {
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
   }
+}
+
+function buildReadOnlySnapshot(data) {
+  return {
+    version: data.version || 1,
+    updatedAt: data.updatedAt || new Date().toISOString(),
+    readOnlySnapshot: true,
+    profile: {
+      name: (data.profile && data.profile.name) || 'DayPulse User',
+      logTitle: (data.profile && data.profile.logTitle) || '',
+      trackingRule: (data.profile && data.profile.trackingRule) || '',
+      dailyFocusRule: (data.profile && data.profile.dailyFocusRule) || ''
+    },
+    goals: data.goals || {},
+    categoryRules: data.categoryRules || [],
+    days: data.days || {},
+    todos: data.todos || [],
+    sqlStudyPlan: data.sqlStudyPlan || { title: '', modules: [], reviews: [] }
+  };
 }
 
 function getOrCreateFolder(name) {
