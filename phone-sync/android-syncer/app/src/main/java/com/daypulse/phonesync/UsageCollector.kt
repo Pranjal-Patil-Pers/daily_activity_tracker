@@ -37,6 +37,11 @@ data class CollectedPayload(
 )
 
 object UsageCollector {
+    // Official AOSP UsageEvents.Event integer constants (NOTIFICATION_INTERRUPTION is @SystemApi in public android.jar)
+    private const val EVENT_NOTIFICATION_INTERRUPTION = 12
+    private const val EVENT_SCREEN_NON_INTERACTIVE = 16
+    private const val EVENT_KEYGUARD_HIDDEN = 18
+
     private val IGNORED_PREFIXES = listOf(
         "com.google.android.apps.nexuslauncher",
         "com.android.systemui",
@@ -112,11 +117,11 @@ object UsageCollector {
             val dateStr = localDateFmt.format(Date(event.timeStamp))
 
             when (event.eventType) {
-                UsageEvents.Event.KEYGUARD_HIDDEN -> {
+                EVENT_KEYGUARD_HIDDEN -> {
                     val st = statsByDay.getOrPut(dateStr) { DayPhoneStats() }
                     st.unlocks += 1
                 }
-                UsageEvents.Event.NOTIFICATION_INTERRUPTION -> {
+                EVENT_NOTIFICATION_INTERRUPTION -> {
                     val st = statsByDay.getOrPut(dateStr) { DayPhoneStats() }
                     st.notifications += 1
                 }
@@ -133,7 +138,7 @@ object UsageCollector {
                     val sMs = activeStarts.remove(pkg) ?: continue
                     recordSession(pkg, sMs, event.timeStamp)
                 }
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                EVENT_SCREEN_NON_INTERACTIVE -> {
                     // Screen turned off: close any open foreground sessions cleanly
                     val snapshot = activeStarts.toMap()
                     activeStarts.clear()
