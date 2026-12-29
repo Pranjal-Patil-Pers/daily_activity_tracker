@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Cloud, Download, Upload, Save, Check, RefreshCw, Sparkles } from 'lucide-react';
 import { getSavedGeminiApiKey, saveGeminiApiKey } from '../services/geminiService.js';
 import { getSavedGoogleApiKey, saveGoogleApiKey } from '../services/storageService.js';
@@ -20,6 +20,14 @@ export default function SettingsModal({
     googleApiKey: getSavedGoogleApiKey(data.syncConfig?.googleApiKey)
   });
   const [habitsText, setHabitsText] = useState((data.goals?.defaultHabits || []).join('\n'));
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -77,7 +85,15 @@ export default function SettingsModal({
   const targets = goals.dailyTargets || {};
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings, Goals and Google Drive Sync"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="bg-[#131722] border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between p-5 border-b border-slate-800">
           <h2 className="text-base font-semibold text-white">Settings, Goals & Google Drive Sync</h2>

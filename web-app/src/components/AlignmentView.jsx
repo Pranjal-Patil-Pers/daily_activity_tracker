@@ -386,7 +386,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Tag className="w-4 h-4 text-indigo-400" />
-              Recorded Activity Log — Mac, Windows, Browser & Pixel ({events.length})
+              Recorded Activity Log — Mac, Windows & Browser ({events.length})
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               {readOnly
@@ -400,8 +400,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                 { id: 'all', label: 'All' },
                 { id: 'macos', label: 'Mac' },
                 { id: 'windows', label: 'Windows' },
-                { id: 'chrome', label: 'Browser' },
-                { id: 'android', label: 'Pixel' }
+                { id: 'chrome', label: 'Browser' }
               ].map((tab) => (
                 <button
                   key={tab.id}

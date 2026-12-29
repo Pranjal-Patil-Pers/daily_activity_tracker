@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Calendar, Activity, BarChart3, ListTodo, Settings, Cloud, RefreshCw, Sparkles,
-  CheckCircle2, AlertCircle, Database, Zap, Share2, Eye, Upload
+  CheckCircle2, AlertCircle, Database, Zap, Share2, Eye, Upload, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { createEmptyDay, getLocalDateString } from './data/defaultSeed.js';
 import {
@@ -29,12 +29,18 @@ import QuickCaptureModal from './components/QuickCaptureModal.jsx';
 import ShareModal from './components/ShareModal.jsx';
 
 const NAV_TABS = [
-  { id: 'today', label: 'Today & Check-Ins', icon: Calendar },
-  { id: 'todos', label: 'To-Do & Ideas', icon: ListTodo },
-  { id: 'sql_coach', label: 'SQL Coach', icon: Database },
-  { id: 'alignment', label: 'Activity Alignment', icon: Activity },
-  { id: 'reports', label: 'Goal Reports', icon: BarChart3 }
+  { id: 'today', label: 'Today & Check-Ins', shortLabel: 'Today', icon: Calendar, dateScoped: true },
+  { id: 'todos', label: 'To-Do & Ideas', shortLabel: 'To-Do', icon: ListTodo, dateScoped: false },
+  { id: 'sql_coach', label: 'SQL Coach', shortLabel: 'SQL', icon: Database, dateScoped: false },
+  { id: 'alignment', label: 'Activity Alignment', shortLabel: 'Alignment', icon: Activity, dateScoped: true },
+  { id: 'reports', label: 'Goal Reports', shortLabel: 'Reports', icon: BarChart3, dateScoped: false }
 ];
+
+function shiftDateString(dateStr, deltaDays) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  return getLocalDateString(dt);
+}
 
 function parseShareParams() {
   const params = new URLSearchParams(window.location.search);
@@ -57,7 +63,23 @@ export default function App() {
   const readOnly = shareParams.isReadOnly;
 
   const [data, setData] = useState(() => loadLocalFallback());
-  const [activeTab, setActiveTab] = useState('today');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('daypulse_active_tab');
+      if (saved && NAV_TABS.some((t) => t.id === saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'today';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('daypulse_active_tab', activeTab);
+    } catch {
+      // ignore
+    }
+  }, [activeTab]);
   const [selectedDate, setSelectedDate] = useState(() => {
     const initial = loadLocalFallback();
     const today = getLocalDateString();
@@ -205,90 +227,7 @@ export default function App() {
     [readOnly]
   );
 
-  // Auto-import Android Companion (Pixel 10 Pro) activity passed via client-side URL hash (#android-sync=<base64>)
-  useEffect(() => {
-    if (readOnly) return;
-    const hash = window.location.hash || '';
-    if (!hash.startsWith('#android-sync=')) return;
-    try {
-      const b64 = decodeURIComponent(hash.slice('#android-sync='.length));
-      const jsonStr = decodeURIComponent(escape(atob(b64)));
-      const payload = JSON.parse(jsonStr);
-      const incomingEvents = Array.isArray(payload.events) ? payload.events : [];
-      const incomingTodos = Array.isArray(payload.todos) ? payload.todos : [];
-      if (incomingEvents.length === 0 && incomingTodos.length === 0) return;
-
-      const classifyAndroid = (appName, pkg, rules = []) => {
-        const hay = `${appName} ${pkg}`.toLowerCase();
-        for (const r of rules) {
-          for (const p of r.patterns || []) {
-            if (p && hay.includes(p.toLowerCase())) return r.category;
-          }
-        }
-        if (/youtube|instagram|netflix|tiktok|reddit|twitter|snapchat|prime|hulu|hotstar/.test(hay)) return 'distraction';
-        if (/linkedin|indeed|glassdoor|handshake/.test(hay)) return 'job_search';
-        if (/leetcode|github|termux|sololearn|datalemur/.test(hay)) return 'study_dsa';
-        if (/gmail|calendar|docs|drive|notion|slack|whatsapp/.test(hay)) return 'outreach_admin';
-        return 'other';
-      };
-
-      setData((prev) => {
-        const rules = prev.categoryRules || [];
-        const nextDays = { ...(prev.days || {}) };
-        let added = 0;
-
-        for (const ev of incomingEvents) {
-          const dKey = ev.date || getLocalDateString(new Date(ev.startTime));
-          const day = nextDays[dKey] ? { ...nextDays[dKey] } : createEmptyDay(dKey);
-          const existing = [...(day.activityEvents || [])];
-          const seen = new Set(existing.map((e) => e.id));
-          const id = ev.id || `and-${ev.startTime}-${ev.app}`;
-          if (!seen.has(id)) {
-            existing.push({
-              id,
-              source: 'android',
-              device: payload.device || 'Pixel 10 Pro',
-              app: ev.app || 'Android App',
-              title: ev.title || ev.app || 'Android App',
-              url: '',
-              domain: '',
-              category: classifyAndroid(ev.app || '', ev.pkg || '', rules),
-              startTime: ev.startTime,
-              endTime: ev.endTime,
-              durationSec: Number(ev.durationSec || 0)
-            });
-            added++;
-          }
-          existing.sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
-          day.activityEvents = existing;
-          nextDays[dKey] = day;
-        }
-
-        // Also import any quick todos captured on Pixel 10 Pro
-        const existingTodoIds = new Set((prev.todos || []).map((t) => t.id));
-        const newTodos = incomingTodos.filter((t) => !existingTodoIds.has(t.id));
-
-        const updated = {
-          ...prev,
-          days: nextDays,
-          todos: newTodos.length > 0 ? [...newTodos, ...(prev.todos || [])] : prev.todos,
-          updatedAt: new Date().toISOString()
-        };
-        saveLocalFallback(updated);
-        saveToDaemon(updated);
-        showToast(
-          `Imported ${added} Pixel app sessions${newTodos.length ? ` & ${newTodos.length} tasks` : ''}! Tap Drive Sync to save to Google Drive.`,
-          'success',
-          6500
-        );
-        return updated;
-      });
-
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    } catch (err) {
-      showToast(`Pixel import error: ${err.message}`, 'error', 5000);
-    }
-  }, [readOnly, showToast]);
+  // Removed obsolete Android Companion URL-hash import handler
 
   const ensureDateSelected = (dateStr) => {
     if (!readOnly && !data.days?.[dateStr]) {
@@ -513,6 +452,10 @@ export default function App() {
 
   const availableDates = Object.keys(safeData.days || {}).sort().reverse();
   const displayOwner = shareParams.owner || data.profile?.name || 'Friend';
+  const activeTabMeta = NAV_TABS.find((t) => t.id === activeTab) || NAV_TABS[0];
+  const isDateScopedTab = activeTabMeta.dateScoped;
+  const openTodayTodosCount = (safeData.todos || []).filter((t) => t.list === 'today' && !t.completed).length;
+  const todayStr = getLocalDateString();
 
   return (
     <div className="min-h-screen bg-[#0b0d14] text-slate-100">
@@ -573,30 +516,24 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowQuickCapture(true)}
-                className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-xl shadow-md shadow-indigo-900/40 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-xl shadow-md shadow-indigo-900/40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                 title="Voice or text brain dump (⌘K / Ctrl+K)"
+                aria-label="Open Voice or Text Brain Dump"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Brain Dump</span>
+                <span>Brain Dump</span>
                 <kbd className="hidden md:inline text-[10px] bg-indigo-500/50 px-1.5 py-0.5 rounded font-mono">⌘K</kbd>
               </button>
             )}
-
-            {/* Date Picker */}
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => ensureDateSelected(e.target.value)}
-              className="bg-[#131722] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-            />
 
             {!readOnly && (
               <>
                 <button
                   type="button"
                   onClick={() => setShowShareModal(true)}
-                  className="inline-flex items-center gap-1.5 bg-[#131722] hover:bg-slate-800 border border-slate-700 text-xs text-emerald-300 px-2.5 py-1.5 rounded-xl transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 bg-[#131722] hover:bg-slate-800 border border-slate-700 text-xs text-emerald-300 px-2.5 py-1.5 rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                   title="Share Read-Only Accountability Dashboard with a Friend"
+                  aria-label="Share Dashboard"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">Share</span>
@@ -606,8 +543,9 @@ export default function App() {
                   type="button"
                   onClick={handleDrivePush}
                   disabled={driveBusy}
-                  className="inline-flex items-center gap-1.5 bg-[#131722] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 px-2.5 py-1.5 rounded-xl transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 bg-[#131722] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 px-2.5 py-1.5 rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   title="Merge & Sync JSON + Markdown Log to Google Drive"
+                  aria-label="Sync with Google Drive"
                 >
                   {driveBusy ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-400" />
@@ -620,8 +558,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowSettings(true)}
-                  className="p-2 rounded-xl bg-[#131722] hover:bg-slate-800 border border-slate-700 text-slate-300 transition cursor-pointer"
+                  className="p-2 rounded-xl bg-[#131722] hover:bg-slate-800 border border-slate-700 text-slate-300 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   title="Settings, Gemini AI & Google Drive Configuration"
+                  aria-label="Open Settings"
                 >
                   <Settings className="w-4 h-4" />
                 </button>
@@ -630,17 +569,24 @@ export default function App() {
           </div>
         </div>
 
-        {/* Sub-Nav Tabs + Quick Date Pills */}
+        {/* Desktop Sub-Nav Tabs + Contextual Date Controls (only on date-scoped tabs) */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center justify-between gap-3">
-          <nav className="flex items-center gap-1 bg-[#131722] p-1 rounded-xl border border-slate-800 overflow-x-auto">
+          <nav
+            role="tablist"
+            aria-label="Primary dashboard sections"
+            className="hidden sm:flex items-center gap-1 bg-[#131722] p-1 rounded-xl border border-slate-800 overflow-x-auto"
+          >
             {NAV_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                     active
                       ? 'bg-indigo-600 text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -648,32 +594,86 @@ export default function App() {
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{tab.label}</span>
+                  {tab.id === 'todos' && openTodayTodosCount > 0 && (
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                        active ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {openTodayTodosCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {availableDates.slice(0, 5).map((d) => (
-              <button
-                key={d}
-                onClick={() => setSelectedDate(d)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition cursor-pointer ${
-                  d === selectedDate
-                    ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200'
-                    : 'bg-[#131722] border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
+          {isDateScopedTab && (
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-between sm:justify-end">
+              <div className="inline-flex items-center bg-[#131722] border border-slate-800 rounded-xl p-0.5">
+                <button
+                  type="button"
+                  onClick={() => ensureDateSelected(shiftDateString(selectedDate, -1))}
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
+                  title="Previous day"
+                  aria-label="Previous day"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => e.target.value && ensureDateSelected(e.target.value)}
+                  aria-label="Select date"
+                  className="bg-transparent px-1.5 py-0.5 text-xs font-mono text-slate-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => ensureDateSelected(shiftDateString(selectedDate, 1))}
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
+                  title="Next day"
+                  aria-label="Next day"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {selectedDate !== todayStr && (
+                <button
+                  type="button"
+                  onClick={() => ensureDateSelected(todayStr)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-500/30 transition cursor-pointer"
+                >
+                  Today
+                </button>
+              )}
+              <div className="hidden lg:flex items-center gap-1">
+                {availableDates.slice(0, 3).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setSelectedDate(d)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono border transition cursor-pointer ${
+                      d === selectedDate
+                        ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200'
+                        : 'bg-[#131722] border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    {d.slice(5)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Floating Toast Notification */}
       {driveStatus && (
-        <div className="fixed bottom-5 right-5 left-5 sm:left-auto z-[60] flex justify-end pointer-events-none">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 sm:bottom-5 right-5 left-5 sm:left-auto z-[60] flex justify-end pointer-events-none"
+        >
           <div
             className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium ${
               driveStatus.type === 'success'
@@ -696,7 +696,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-8">
         {readOnly && (shareNeedsAuth || shareError) ? (
           <div className="max-w-lg mx-auto bg-[#131722] border border-slate-800 rounded-2xl p-6 text-center space-y-4 my-10">
             <Eye className="w-8 h-8 text-emerald-400 mx-auto" />
@@ -763,13 +763,44 @@ export default function App() {
               <TodosView
                 data={safeData}
                 onUpdateTodos={handleUpdateTodos}
-                onOpenQuickCapture={() => setShowQuickCapture(true)}
                 readOnly={readOnly}
               />
             )}
           </>
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        role="tablist"
+        aria-label="Mobile dashboard navigation"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0b0d14]/95 backdrop-blur-md border-t border-slate-800 px-2 py-1.5 flex items-center justify-around"
+      >
+        {NAV_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-medium transition cursor-pointer ${
+                active ? 'text-indigo-400 bg-indigo-500/10' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{tab.shortLabel}</span>
+              {tab.id === 'todos' && openTodayTodosCount > 0 && (
+                <span className="absolute -top-0.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-indigo-600 text-white text-[9px] font-mono flex items-center justify-center">
+                  {openTodayTodosCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
       {!readOnly && showQuickCapture && (
         <QuickCaptureModal
