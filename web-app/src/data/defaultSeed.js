@@ -75,6 +75,54 @@ export function getTodoCategoryMeta(cat) {
   return { id: key, ...TODO_CATEGORY_META[key] };
 }
 
+export function compactDayAfkEvents(events = []) {
+  if (events.length < 2) return events;
+  const sorted = [...events].sort((x, y) => new Date(x.startTime) - new Date(y.startTime));
+  const nonAfk = [];
+  const afkBySource = new Map();
+
+  for (const ev of sorted) {
+    const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
+    if (!isAfk) {
+      nonAfk.push(ev);
+      continue;
+    }
+    const src = ev.source || 'macos';
+    const startMs = new Date(ev.startTime).getTime();
+    const endMs = Math.max(startMs, new Date(ev.endTime || ev.startTime).getTime());
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue;
+
+    const list = afkBySource.get(src) || [];
+    const prev = list[list.length - 1];
+    if (prev) {
+      const prevStartMs = new Date(prev.startTime).getTime();
+      const prevEndMs = new Date(prev.endTime).getTime();
+      if (startMs <= prevEndMs + 120_000) {
+        const nextEndMs = Math.max(prevEndMs, endMs);
+        prev.endTime = new Date(nextEndMs).toISOString();
+        prev.title = 'Away from keyboard';
+        prev.durationSec = Math.max(1, Math.round((nextEndMs - prevStartMs) / 1000));
+        continue;
+      }
+    }
+    list.push({
+      ...ev,
+      app: 'AFK',
+      title: 'Away from keyboard',
+      startTime: new Date(startMs).toISOString(),
+      endTime: new Date(endMs).toISOString(),
+      durationSec: Math.max(1, Math.round((endMs - startMs) / 1000))
+    });
+    afkBySource.set(src, list);
+  }
+
+  const all = [...nonAfk];
+  for (const list of afkBySource.values()) {
+    all.push(...list);
+  }
+  return all.sort((x, y) => new Date(x.startTime) - new Date(y.startTime));
+}
+
 function classifyPhoneEventBrowser(ev, rules = []) {
   if (ev.category && ev.category !== 'auto') return ev.category;
   const hay = `${ev.app || ''} ${ev.title || ''} ${ev.pkg || ''} ${ev.domain || ''}`.toLowerCase();
@@ -177,9 +225,7 @@ export function mergeDayPulseData(local = {}, remote = {}) {
         evMap.set(key, ev);
       }
     }
-    const mergedEvents = Array.from(evMap.values()).sort(
-      (x, y) => new Date(x.startTime) - new Date(y.startTime)
-    );
+    const mergedEvents = compactDayAfkEvents(Array.from(evMap.values()));
 
     // Union checkIns by id (newer overrides edits to the same check-in)
     const ciMap = new Map();

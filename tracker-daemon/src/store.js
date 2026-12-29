@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createSeedData } from './seedData.js';
 import { categorizeActivity, extractDomain } from './categorizer.js';
 import { exportToMarkdown } from './markdownExporter.js';
-import { DriveMirrorSync } from './driveMirror.js';
+import { DriveMirrorSync, compactDayAfkEvents } from './driveMirror.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../data');
@@ -55,42 +55,21 @@ export class DayPulseStore {
   }
 
   /**
-   * Collapses consecutive 1-minute AFK entries created by older watcher versions
-   * into single continuous AFK blocks (shrinks bloated 12MB JSON down to ~300KB).
+   * Collapses overlapping/consecutive AFK intervals per device into clean wall-clock blocks.
    */
   compactAfkEvents() {
     let removed = 0;
     for (const day of Object.values(this.data.days || {})) {
       const evs = day.activityEvents || [];
       if (evs.length < 2) continue;
-      const compacted = [];
-      for (const ev of evs) {
-        const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
-        const prev = compacted[compacted.length - 1];
-        const prevIsAfk = prev && (prev.app === 'AFK' || (prev.title || '').startsWith('Away from keyboard'));
-        if (isAfk && prevIsAfk && prev.source === ev.source) {
-          const gapSec = (new Date(ev.startTime).getTime() - new Date(prev.endTime).getTime()) / 1000;
-          if (gapSec >= -60 && gapSec <= 120) {
-            prev.title = 'Away from keyboard';
-            if (new Date(ev.endTime).getTime() > new Date(prev.endTime).getTime()) {
-              prev.endTime = ev.endTime;
-            }
-            prev.durationSec = Math.max(
-              Number(prev.durationSec || 0) + Number(ev.durationSec || 0),
-              Math.round((new Date(prev.endTime).getTime() - new Date(prev.startTime).getTime()) / 1000)
-            );
-            removed++;
-            continue;
-          }
-        }
-        compacted.push(isAfk ? { ...ev, title: 'Away from keyboard' } : ev);
-      }
+      const compacted = compactDayAfkEvents(evs);
       if (compacted.length !== evs.length) {
+        removed += evs.length - compacted.length;
         day.activityEvents = compacted;
       }
     }
     if (removed > 0) {
-      console.log(`[DayPulse] Compacted ${removed} fragmented AFK events.`);
+      console.log(`[DayPulse] Compacted ${removed} overlapping/fragmented AFK events.`);
       this.saveNow({ forceMirror: true });
     }
   }

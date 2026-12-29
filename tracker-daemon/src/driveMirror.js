@@ -23,31 +23,53 @@ function classifyPhoneEvent(ev, rules = []) {
   return 'other';
 }
 
-function compactDayAfkEvents(events = []) {
+export function compactDayAfkEvents(events = []) {
   if (events.length < 2) return events;
   const sorted = [...events].sort((x, y) => new Date(x.startTime) - new Date(y.startTime));
-  const compacted = [];
+  const nonAfk = [];
+  const afkBySource = new Map();
+
   for (const ev of sorted) {
     const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
-    const prev = compacted[compacted.length - 1];
-    const prevIsAfk = prev && (prev.app === 'AFK' || (prev.title || '').startsWith('Away from keyboard'));
-    if (isAfk && prevIsAfk && prev.source === ev.source) {
-      const gapSec = (new Date(ev.startTime).getTime() - new Date(prev.endTime).getTime()) / 1000;
-      if (gapSec >= -60 && gapSec <= 120) {
+    if (!isAfk) {
+      nonAfk.push(ev);
+      continue;
+    }
+    const src = ev.source || 'macos';
+    const startMs = new Date(ev.startTime).getTime();
+    const endMs = Math.max(startMs, new Date(ev.endTime || ev.startTime).getTime());
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue;
+
+    const list = afkBySource.get(src) || [];
+    const prev = list[list.length - 1];
+    if (prev) {
+      const prevStartMs = new Date(prev.startTime).getTime();
+      const prevEndMs = new Date(prev.endTime).getTime();
+      // Standard sorted interval union: merge whenever ev starts before prev ends (+ 120s grace)
+      if (startMs <= prevEndMs + 120_000) {
+        const nextEndMs = Math.max(prevEndMs, endMs);
+        prev.endTime = new Date(nextEndMs).toISOString();
         prev.title = 'Away from keyboard';
-        if (new Date(ev.endTime).getTime() > new Date(prev.endTime).getTime()) {
-          prev.endTime = ev.endTime;
-        }
-        prev.durationSec = Math.max(
-          Number(prev.durationSec || 0),
-          Math.round((new Date(prev.endTime).getTime() - new Date(prev.startTime).getTime()) / 1000)
-        );
+        prev.durationSec = Math.max(1, Math.round((nextEndMs - prevStartMs) / 1000));
         continue;
       }
     }
-    compacted.push(isAfk ? { ...ev, title: 'Away from keyboard' } : ev);
+    list.push({
+      ...ev,
+      app: 'AFK',
+      title: 'Away from keyboard',
+      startTime: new Date(startMs).toISOString(),
+      endTime: new Date(endMs).toISOString(),
+      durationSec: Math.max(1, Math.round((endMs - startMs) / 1000))
+    });
+    afkBySource.set(src, list);
   }
-  return compacted;
+
+  const all = [...nonAfk];
+  for (const list of afkBySource.values()) {
+    all.push(...list);
+  }
+  return all.sort((x, y) => new Date(x.startTime) - new Date(y.startTime));
 }
 
 function mergePhoneStats(a, b) {

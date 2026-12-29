@@ -37,6 +37,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
     let focusSec = 0;
     let distractionSec = 0;
     let totalTrackedSec = 0;
+    let activeTrackedSec = 0;
 
     for (const ev of events) {
       const sec = Number(ev.durationSec || 0);
@@ -45,6 +46,10 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
       const meta = CATEGORY_META[ev.category] || CATEGORY_META.other;
       if (meta.productive) focusSec += sec;
       if (ev.category === 'distraction') distractionSec += sec;
+
+      const isAfk = ev.app === 'AFK' || (ev.title || '').startsWith('Away from keyboard');
+      if (isAfk) continue;
+      activeTrackedSec += sec;
 
       const key = ev.domain || ev.app || 'Unknown';
       if (!byTarget[key]) {
@@ -66,6 +71,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
       focusMins: Math.round(focusSec / 60),
       distractionMins: Math.round(distractionSec / 60),
       totalTrackedMins: Math.round(totalTrackedSec / 60),
+      activeTrackedSec,
       focusScore
     };
   }, [events]);
@@ -326,7 +332,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
         <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-3">
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <Monitor className="w-4 h-4 text-cyan-400" />
-            Top Apps & Websites Tracked
+            Top Apps & Websites Tracked ({selectedDate})
           </h3>
           {stats.topTargets.length === 0 ? (
             <p className="text-sm text-slate-500">
@@ -336,7 +342,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
             <div className="space-y-2.5">
               {stats.topTargets.map((item) => {
                 const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
-                const pct = Math.min(100, Math.round((item.durationSec / Math.max(1, stats.totalTrackedMins * 60)) * 100));
+                const pct = Math.min(100, Math.round((item.durationSec / Math.max(1, stats.activeTrackedSec)) * 100));
                 return (
                   <div key={item.key} className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs">
