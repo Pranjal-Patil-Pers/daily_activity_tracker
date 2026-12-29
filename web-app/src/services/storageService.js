@@ -4,6 +4,8 @@ export const DAEMON_URL = 'http://127.0.0.1:43210';
 const LOCAL_STORAGE_KEY = 'daypulse_data_v1';
 const CLIENT_ID_STORAGE_KEY = 'daypulse_google_client_id';
 const GOOGLE_API_KEY_STORAGE = 'daypulse_google_api_key';
+const APPS_SCRIPT_URL_STORAGE = 'daypulse_apps_script_url';
+const APPS_SCRIPT_TOKEN_STORAGE = 'daypulse_apps_script_token';
 
 export function getSavedGoogleClientId(dataClientId = '') {
   return (
@@ -35,6 +37,108 @@ export function saveGoogleApiKey(apiKey) {
   } else {
     localStorage.removeItem(GOOGLE_API_KEY_STORAGE);
   }
+}
+
+export function getSavedAppsScriptConfig(syncConfig = {}) {
+  const url = (
+    syncConfig?.appsScriptSyncUrl ||
+    localStorage.getItem(APPS_SCRIPT_URL_STORAGE) ||
+    ''
+  ).trim();
+  const token = (
+    syncConfig?.appsScriptSyncToken ||
+    localStorage.getItem(APPS_SCRIPT_TOKEN_STORAGE) ||
+    ''
+  ).trim();
+  return {
+    url,
+    token,
+    configured: url.startsWith('https://') && Boolean(token)
+  };
+}
+
+export function saveAppsScriptConfig(url = '', token = '') {
+  const cleanUrl = (url || '').trim();
+  const cleanToken = (token || '').trim();
+  if (cleanUrl) localStorage.setItem(APPS_SCRIPT_URL_STORAGE, cleanUrl);
+  else localStorage.removeItem(APPS_SCRIPT_URL_STORAGE);
+  if (cleanToken) localStorage.setItem(APPS_SCRIPT_TOKEN_STORAGE, cleanToken);
+  else localStorage.removeItem(APPS_SCRIPT_TOKEN_STORAGE);
+}
+
+// Tracks file versions fetched during this browser session to skip redundant downloads
+const webBridgeVersions = new Map();
+
+/**
+ * Pulls and merges all device-*.json files (Mac, Windows, Pixel, Web) directly
+ * from the user's private Google Apps Script bridge with zero Google Sign-In popup.
+ */
+export async function pullFromAppsScriptBridge(localData, { forceAll = false } = {}) {
+  const { url, token, configured } = getSavedAppsScriptConfig(localData?.syncConfig);
+  if (!configured) return { changed: false, data: localData, filesLoaded: 0 };
+
+  const sep = url.includes('?') ? '&' : '?';
+  const listRes = await fetch(`${url}${sep}token=${encodeURIComponent(token)}&list=1`);
+  if (!listRes.ok) throw new Error(`Cloud sync list failed (${listRes.status})`);
+  const listJson = await listRes.json();
+  if (!listJson?.ok || !Array.isArray(listJson.files)) {
+    throw new Error(listJson?.error || 'Invalid Apps Script sync response');
+  }
+
+  let merged = localData;
+  let filesLoaded = 0;
+
+  for (const f of listJson.files) {
+    if (!f?.name) continue;
+    const prevVer = webBridgeVersions.get(f.name) || '';
+    if (!forceAll && f.updatedAt && f.updatedAt === prevVer) continue;
+
+    const fileRes = await fetch(
+      `${url}${sep}token=${encodeURIComponent(token)}&file=${encodeURIComponent(f.name)}`
+    );
+    if (!fileRes.ok) continue;
+    const parsed = await fileRes.json().catch(() => null);
+    if (parsed && parsed.days) {
+      merged = mergeDayPulseData(merged, parsed);
+      webBridgeVersions.set(f.name, f.updatedAt || String(Date.now()));
+      filesLoaded++;
+    }
+  }
+
+  // Ensure local Apps Script config stays attached
+  merged = {
+    ...merged,
+    syncConfig: {
+      ...(merged.syncConfig || {}),
+      appsScriptSyncUrl: url,
+      appsScriptSyncToken: token
+    }
+  };
+
+  return { changed: filesLoaded > 0, data: merged, filesLoaded };
+}
+
+/**
+ * Pushes standalone PWA edits (To-Dos, Check-ins, Metrics, Habits) to `device-web.json`
+ * via Apps Script using `text/plain` (CORS simple request -> zero OPTIONS preflight).
+ */
+export async function pushToAppsScriptBridge(localData) {
+  const { url, token, configured } = getSavedAppsScriptConfig(localData?.syncConfig);
+  if (!configured) return false;
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      token,
+      fileName: 'device-web.json',
+      data: localData
+    })
+  });
+  if (!res.ok) throw new Error(`Cloud sync push failed (${res.status})`);
+  const json = await res.json().catch(() => ({ ok: true }));
+  if (json && json.ok === false) throw new Error(json.error || 'Cloud sync rejected');
+  return true;
 }
 
 export async function fetchFromDaemon() {

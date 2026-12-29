@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { X, Cloud, Download, Upload, Save, Check, RefreshCw, Sparkles } from 'lucide-react';
 import { getSavedGeminiApiKey, saveGeminiApiKey } from '../services/geminiService.js';
-import { getSavedGoogleApiKey, saveGoogleApiKey } from '../services/storageService.js';
+import {
+  getSavedGoogleApiKey,
+  saveGoogleApiKey,
+  getSavedAppsScriptConfig,
+  saveAppsScriptConfig
+} from '../services/storageService.js';
 
 export default function SettingsModal({
   data,
@@ -14,10 +19,13 @@ export default function SettingsModal({
 }) {
   const [goals, setGoals] = useState(data.goals || {});
   const [profileName, setProfileName] = useState(data.profile?.name || '');
+  const savedBridge = getSavedAppsScriptConfig(data.syncConfig);
   const [syncConfig, setSyncConfig] = useState({
     ...(data.syncConfig || {}),
     geminiApiKey: getSavedGeminiApiKey(data.syncConfig?.geminiApiKey),
-    googleApiKey: getSavedGoogleApiKey(data.syncConfig?.googleApiKey)
+    googleApiKey: getSavedGoogleApiKey(data.syncConfig?.googleApiKey),
+    appsScriptSyncUrl: savedBridge.url,
+    appsScriptSyncToken: savedBridge.token
   });
   const [habitsText, setHabitsText] = useState((data.goals?.defaultHabits || []).join('\n'));
 
@@ -38,6 +46,7 @@ export default function SettingsModal({
 
     saveGeminiApiKey(syncConfig.geminiApiKey || '');
     saveGoogleApiKey(syncConfig.googleApiKey || '');
+    saveAppsScriptConfig(syncConfig.appsScriptSyncUrl || '', syncConfig.appsScriptSyncToken || '');
 
     onSaveData({
       ...data,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Calendar, Activity, BarChart3, ListTodo, Settings, Cloud, RefreshCw, Sparkles,
   CheckCircle2, AlertCircle, Database, Zap, Share2, Eye, Upload, ChevronLeft, ChevronRight
@@ -13,6 +13,10 @@ import {
   hasGoogleToken,
   getSavedGoogleClientId,
   saveGoogleClientId,
+  getSavedAppsScriptConfig,
+  saveAppsScriptConfig,
+  pullFromAppsScriptBridge,
+  pushToAppsScriptBridge,
   requestGoogleDriveToken,
   pushToGoogleDrive,
   pullFromGoogleDrive,
@@ -88,7 +92,14 @@ export default function App() {
     return keys[keys.length - 1] || today;
   });
   const [daemonOnline, setDaemonOnline] = useState(false);
+  const [daemonChecked, setDaemonChecked] = useState(false);
   const [daemonHealth, setDaemonHealth] = useState(null);
+  const [cloudBridgeSyncedAt, setCloudBridgeSyncedAt] = useState(null);
+  const webPushTimerRef = useRef(null);
+  const dataRef = useRef(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
   const [showSettings, setShowSettings] = useState(false);
   const [showQuickCapture, setShowQuickCapture] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -172,11 +183,15 @@ export default function App() {
       if (remote && remote.days) {
         setData(remote);
         saveLocalFallback(remote);
+        if (remote.syncConfig?.appsScriptSyncUrl || remote.syncConfig?.appsScriptSyncToken) {
+          saveAppsScriptConfig(remote.syncConfig.appsScriptSyncUrl, remote.syncConfig.appsScriptSyncToken);
+        }
         setDaemonOnline(true);
       } else {
         setDaemonOnline(false);
       }
       setDaemonHealth(health);
+      setDaemonChecked(true);
     }
     syncFromDaemon();
     const interval = setInterval(async () => {
@@ -233,13 +248,72 @@ export default function App() {
       if (stamped.syncConfig?.googleClientId) {
         saveGoogleClientId(stamped.syncConfig.googleClientId);
       }
+      if (stamped.syncConfig?.appsScriptSyncUrl || stamped.syncConfig?.appsScriptSyncToken) {
+        saveAppsScriptConfig(stamped.syncConfig.appsScriptSyncUrl, stamped.syncConfig.appsScriptSyncToken);
+      }
       setData(stamped);
       saveLocalFallback(stamped);
       const saved = await saveToDaemon(stamped);
-      if (saved) setDaemonOnline(true);
+      if (saved) {
+        setDaemonOnline(true);
+      } else {
+        // Standalone PWA (e.g. phone browser github.io): auto-push edits to device-web.json via Apps Script!
+        const bridge = getSavedAppsScriptConfig(stamped.syncConfig);
+        if (bridge.configured) {
+          if (webPushTimerRef.current) clearTimeout(webPushTimerRef.current);
+          webPushTimerRef.current = setTimeout(() => {
+            pushToAppsScriptBridge(dataRef.current)
+              .then(() => setCloudBridgeSyncedAt(new Date().toISOString()))
+              .catch(() => {});
+          }, 1500);
+        }
+      }
     },
     [readOnly]
   );
+
+  // Automatic background pull via Apps Script Cloud Bridge in Standalone PWA mode (Phone browser github.io)
+  const runWebCloudPull = useCallback(
+    async ({ forceAll = false, silent = true } = {}) => {
+      if (readOnly || daemonOnline) return false;
+      const bridge = getSavedAppsScriptConfig(dataRef.current?.syncConfig);
+      if (!bridge.configured) return false;
+      try {
+        const res = await pullFromAppsScriptBridge(dataRef.current, { forceAll });
+        setCloudBridgeSyncedAt(new Date().toISOString());
+        if (res.changed && res.data) {
+          setData(res.data);
+          saveLocalFallback(res.data);
+        }
+        return true;
+      } catch (err) {
+        if (!silent) showToast(`Cloud Sync error: ${err.message}`, 'error', 5000);
+        return false;
+      }
+    },
+    [readOnly, daemonOnline, showToast]
+  );
+
+  useEffect(() => {
+    if (readOnly || !daemonChecked || daemonOnline) return;
+    const bridge = getSavedAppsScriptConfig(dataRef.current?.syncConfig);
+    if (!bridge.configured) return;
+
+    runWebCloudPull({ forceAll: true, silent: true });
+    const timer = setInterval(() => {
+      runWebCloudPull({ forceAll: false, silent: true });
+    }, 60000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        runWebCloudPull({ forceAll: false, silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [readOnly, daemonChecked, daemonOnline, runWebCloudPull, data.syncConfig?.appsScriptSyncUrl, data.syncConfig?.appsScriptSyncToken]);
 
   // Removed obsolete Android Companion URL-hash import handler
 
@@ -345,6 +419,33 @@ export default function App() {
 
   const handleDrivePush = async () => {
     if (readOnly) return;
+
+    // In standalone PWA mode (e.g. Phone Chrome on github.io), use Apps Script Cloud Bridge first — zero OAuth popup!
+    const bridge = getSavedAppsScriptConfig(data.syncConfig);
+    if (!daemonOnline && bridge.configured) {
+      setDriveBusy(true);
+      setDriveActionState((s) => ({ ...s, push: 'loading' }));
+      showToast('Syncing with Mac, Windows & Pixel...', 'info', 8000);
+      try {
+        const pulled = await pullFromAppsScriptBridge(data, { forceAll: true });
+        const merged = pulled.data || data;
+        setData(merged);
+        saveLocalFallback(merged);
+        await pushToAppsScriptBridge(merged);
+        setCloudBridgeSyncedAt(new Date().toISOString());
+        setDriveActionState((s) => ({ ...s, push: 'success' }));
+        showToast('Synced live with Mac, Windows & Pixel!', 'success', 4000);
+        setTimeout(() => setDriveActionState((s) => ({ ...s, push: 'idle' })), 3500);
+      } catch (err) {
+        setDriveActionState((s) => ({ ...s, push: 'error' }));
+        showToast(err.message, 'error', 5500);
+        setTimeout(() => setDriveActionState((s) => ({ ...s, push: 'idle' })), 4000);
+      } finally {
+        setDriveBusy(false);
+      }
+      return;
+    }
+
     const clientId = getSavedGoogleClientId(data.syncConfig?.googleClientId);
     if (!clientId) {
       setShowSettings(true);
@@ -510,7 +611,11 @@ export default function App() {
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    readOnly ? 'bg-emerald-400' : daemonOnline ? 'bg-emerald-400' : 'bg-slate-600'
+                    readOnly
+                      ? 'bg-emerald-400'
+                      : daemonOnline || getSavedAppsScriptConfig(data.syncConfig).configured
+                      ? 'bg-emerald-400'
+                      : 'bg-slate-600'
                   }`}
                 />
                 <span>
@@ -520,6 +625,8 @@ export default function App() {
                     ? `${daemonHealth?.platform === 'win32' ? 'Windows' : 'Mac'} Tracker Live${
                         daemonHealth?.driveMirror?.active ? ' · Drive Auto-Sync' : ''
                       }`
+                    : getSavedAppsScriptConfig(data.syncConfig).configured
+                    ? `Cloud Auto-Sync Live${cloudBridgeSyncedAt ? '' : ' · Syncing...'}`
                     : 'Standalone / PWA Mode'}
                 </span>
               </div>

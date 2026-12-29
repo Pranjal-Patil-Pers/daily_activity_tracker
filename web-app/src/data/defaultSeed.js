@@ -75,7 +75,75 @@ export function getTodoCategoryMeta(cat) {
   return { id: key, ...TODO_CATEGORY_META[key] };
 }
 
+function classifyPhoneEventBrowser(ev, rules = []) {
+  if (ev.category && ev.category !== 'auto') return ev.category;
+  const hay = `${ev.app || ''} ${ev.title || ''} ${ev.pkg || ''} ${ev.domain || ''}`.toLowerCase();
+  for (const r of rules) {
+    for (const p of r.patterns || []) {
+      if (p && hay.includes(p.toLowerCase())) return r.category;
+    }
+  }
+  if (/youtube|instagram|netflix|tiktok|reddit|twitter|snapchat|prime|hulu|hotstar|twitch|facebook|threads/.test(hay)) {
+    return 'distraction';
+  }
+  if (/linkedin|indeed|glassdoor|handshake/.test(hay)) return 'job_search';
+  if (/leetcode|datalemur|sololearn/.test(hay)) return 'study_dsa';
+  if (/antigravity|github|termux|vscode/.test(hay)) return 'projects_automation';
+  if (/gmail|calendar|docs|drive|notion|slack|whatsapp|messages|contacts/.test(hay)) return 'outreach_admin';
+  return 'other';
+}
+
 export function mergeDayPulseData(local = {}, remote = {}) {
+  if (!remote || !remote.days) return local;
+  if (!local || !local.days) return remote;
+
+  // Partial device-only payloads (e.g. device-phone.json) only contribute activityEvents & phoneStats
+  if (remote.partialDeviceOnly) {
+    const rules = local.categoryRules || [];
+    const mergedDays = { ...(local.days || {}) };
+    for (const [date, rDay] of Object.entries(remote.days || {})) {
+      const existingDay = mergedDays[date] || createEmptyDay(date);
+      const evMap = new Map();
+      for (const ev of existingDay.activityEvents || []) {
+        evMap.set(ev.id || `${ev.source}-${ev.startTime}-${ev.app}`, ev);
+      }
+      for (const rawEv of rDay.activityEvents || []) {
+        const key = rawEv.id || `${rawEv.source}-${rawEv.startTime}-${rawEv.app}`;
+        const prev = evMap.get(key);
+        const categorized = {
+          ...rawEv,
+          category: prev?.category && prev.category !== 'auto'
+            ? prev.category
+            : classifyPhoneEventBrowser(rawEv, rules)
+        };
+        if (!prev || Number(categorized.durationSec || 0) >= Number(prev.durationSec || 0)) {
+          evMap.set(key, categorized);
+        }
+      }
+      const mergedEvents = Array.from(evMap.values()).sort(
+        (x, y) => new Date(x.startTime) - new Date(y.startTime)
+      );
+      const mergedPhoneStats =
+        existingDay.phoneStats || rDay.phoneStats
+          ? {
+              unlocks: Math.max(Number(existingDay.phoneStats?.unlocks || 0), Number(rDay.phoneStats?.unlocks || 0)),
+              notifications: Math.max(Number(existingDay.phoneStats?.notifications || 0), Number(rDay.phoneStats?.notifications || 0)),
+              device: rDay.phoneStats?.device || existingDay.phoneStats?.device || 'Pixel'
+            }
+          : undefined;
+      mergedDays[date] = {
+        ...existingDay,
+        ...(mergedPhoneStats ? { phoneStats: mergedPhoneStats } : {}),
+        activityEvents: mergedEvents
+      };
+    }
+    return {
+      ...local,
+      days: mergedDays,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
   const localTs = new Date(local.updatedAt || 0).getTime();
   const remoteTs = new Date(remote.updatedAt || 0).getTime();
   const newer = remoteTs >= localTs ? remote : local;
