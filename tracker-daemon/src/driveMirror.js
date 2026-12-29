@@ -2,6 +2,35 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { exportToMarkdown } from './markdownExporter.js';
+import { categorizeActivity } from './categorizer.js';
+
+function classifyPhoneEvent(ev, rules = []) {
+  if (ev.category && ev.category !== 'auto') return ev.category;
+  const matched = categorizeActivity(
+    { app: ev.app || '', title: ev.title || '', url: ev.pkg || '', domain: ev.domain || '' },
+    rules
+  );
+  if (matched && matched !== 'other') return matched;
+
+  const hay = `${ev.app || ''} ${ev.pkg || ''}`.toLowerCase();
+  if (/youtube|instagram|netflix|tiktok|reddit|twitter|snapchat|prime|hulu|hotstar|twitch|facebook|threads/.test(hay)) {
+    return 'distraction';
+  }
+  if (/linkedin|indeed|glassdoor|handshake/.test(hay)) return 'job_search';
+  if (/leetcode|datalemur|sololearn/.test(hay)) return 'study_dsa';
+  if (/antigravity|github|termux|vscode/.test(hay)) return 'projects_automation';
+  if (/gmail|calendar|docs|drive|notion|slack|whatsapp|messages|contacts/.test(hay)) return 'outreach_admin';
+  return 'other';
+}
+
+function mergePhoneStats(a, b) {
+  if (!a && !b) return undefined;
+  return {
+    unlocks: Math.max(Number(a?.unlocks || 0), Number(b?.unlocks || 0)),
+    notifications: Math.max(Number(a?.notifications || 0), Number(b?.notifications || 0)),
+    device: b?.device || a?.device || 'Pixel'
+  };
+}
 
 export function getDeviceTag() {
   if (process.platform === 'darwin') return 'macos';
@@ -93,6 +122,69 @@ export function mergeDayPulseData(local, remote) {
   if (!remote || typeof remote !== 'object' || !remote.days) return local;
   if (!local || typeof local !== 'object' || !local.days) return remote;
 
+  // Partial device-only payloads (e.g. device-phone.json from Google Apps Script)
+  // ONLY contribute activityEvents and phoneStats — never touching profile/goals/todos/syncConfig.
+  if (remote.partialDeviceOnly) {
+    const rules = local.categoryRules || [];
+    const mergedDays = { ...(local.days || {}) };
+    for (const [date, rDay] of Object.entries(remote.days || {})) {
+      const existingDay = mergedDays[date] || {
+        date,
+        status: 'in_progress',
+        primaryTopic: '',
+        wakeTime: '',
+        firstFocusTime: '',
+        metrics: {
+          jobApplications: 0,
+          sqlProblems: 0,
+          sqlNote: '',
+          dsaProblems: 0,
+          dsaSolvedList: [],
+          outreachAdmin: 0,
+          outreachNote: '',
+          habitsNote: ''
+        },
+        habitsCompleted: [],
+        checkIns: [],
+        activityEvents: []
+      };
+
+      const evMap = new Map();
+      for (const ev of existingDay.activityEvents || []) {
+        const key = ev.id || `${ev.source}-${ev.startTime}-${ev.app}`;
+        evMap.set(key, ev);
+      }
+      for (const rawEv of rDay.activityEvents || []) {
+        const key = rawEv.id || `${rawEv.source}-${rawEv.startTime}-${rawEv.app}`;
+        const existing = evMap.get(key);
+        const categorized = {
+          ...rawEv,
+          category: existing?.category && existing.category !== 'auto'
+            ? existing.category
+            : classifyPhoneEvent(rawEv, rules)
+        };
+        if (!existing || Number(categorized.durationSec || 0) >= Number(existing.durationSec || 0)) {
+          evMap.set(key, categorized);
+        }
+      }
+      const mergedEvents = Array.from(evMap.values()).sort(
+        (x, y) => new Date(x.startTime) - new Date(y.startTime)
+      );
+
+      mergedDays[date] = {
+        ...existingDay,
+        phoneStats: mergePhoneStats(existingDay.phoneStats, rDay.phoneStats),
+        activityEvents: mergedEvents
+      };
+    }
+
+    return {
+      ...local,
+      days: mergedDays,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
   const localTs = new Date(local.updatedAt || 0).getTime();
   const remoteTs = new Date(remote.updatedAt || 0).getTime();
   const primary = localTs >= remoteTs ? local : remote;
@@ -148,9 +240,11 @@ export function mergeDayPulseData(local, remote) {
 
     const ma = a.metrics || {};
     const mb = b.metrics || {};
+    const mergedPhoneStats = mergePhoneStats(b.phoneStats, a.phoneStats);
     mergedDays[date] = {
       ...b,
       ...a,
+      ...(mergedPhoneStats ? { phoneStats: mergedPhoneStats } : {}),
       primaryTopic: a.primaryTopic || b.primaryTopic || '',
       wakeTime: a.wakeTime || b.wakeTime || '',
       firstFocusTime: a.firstFocusTime || b.firstFocusTime || '',

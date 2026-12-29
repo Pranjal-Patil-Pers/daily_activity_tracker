@@ -9,3 +9,7 @@ tracker-daemon/data/daypulse-data.json
 tracker-daemon/data/Daily Activity & Habit Log.md
 tracker-daemon/start-hidden.vbs
 /data/
+phone-sync/android-syncer/.gradle/
+phone-sync/android-syncer/build/
+phone-sync/android-syncer/app/build/
+phone-sync/android-syncer/local.properties

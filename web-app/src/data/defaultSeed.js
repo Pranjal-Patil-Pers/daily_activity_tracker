@@ -135,9 +135,19 @@ export function mergeDayPulseData(local = {}, remote = {}) {
     const mA = a.metrics || {};
     const mB = b.metrics || {};
 
+    const mergedPhoneStats =
+      a.phoneStats || b.phoneStats
+        ? {
+            unlocks: Math.max(Number(a.phoneStats?.unlocks || 0), Number(b.phoneStats?.unlocks || 0)),
+            notifications: Math.max(Number(a.phoneStats?.notifications || 0), Number(b.phoneStats?.notifications || 0)),
+            device: b.phoneStats?.device || a.phoneStats?.device || 'Pixel'
+          }
+        : undefined;
+
     mergedDays[date] = {
       ...a,
       ...b,
+      ...(mergedPhoneStats ? { phoneStats: mergedPhoneStats } : {}),
       primaryTopic: b.primaryTopic || a.primaryTopic || '',
       wakeTime: b.wakeTime || a.wakeTime || '',
       firstFocusTime: b.firstFocusTime || a.firstFocusTime || '',

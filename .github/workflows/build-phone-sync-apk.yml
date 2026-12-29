@@ -1,0 +1,41 @@
+name: Build DayPulse Phone Sync APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'phone-sync/android-syncer/**'
+      - '.github/workflows/build-phone-sync-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Debug APK
+        working-directory: phone-sync/android-syncer
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp phone-sync/android-syncer/app/build/outputs/apk/debug/app-debug.apk DayPulse-PhoneSync.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DayPulse-PhoneSync-APK
+          path: DayPulse-PhoneSync.apk
+          retention-days: 90

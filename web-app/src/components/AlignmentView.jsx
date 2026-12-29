@@ -121,6 +121,14 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
               {daemonHealth ? 'Active (waiting for window)' : 'Local Mac daemon offline'}
             </div>
           )}
+          {day.phoneStats && (day.phoneStats.unlocks > 0 || day.phoneStats.notifications > 0) && (
+            <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center gap-3 text-[11px] text-emerald-300">
+              <Smartphone className="w-3 h-3 shrink-0" />
+              <span>{day.phoneStats.unlocks} unlocks</span>
+              <span className="text-slate-600">·</span>
+              <span>{day.phoneStats.notifications} notifs</span>
+            </div>
+          )}
         </div>
 
         <div className="bg-[#131722] border border-slate-800 rounded-2xl p-4">
@@ -333,7 +341,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                   <div key={item.key} className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
-                        {item.source === 'android' ? (
+                        {item.source === 'phone' || item.source === 'android' ? (
                           <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         ) : item.source === 'windows' ? (
                           <Laptop className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -386,7 +394,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <Tag className="w-4 h-4 text-indigo-400" />
-              Recorded Activity Log — Mac, Windows & Browser ({events.length})
+              Recorded Activity Log — Mac, Windows, Browser & Phone ({events.length})
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               {readOnly
@@ -400,7 +408,8 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                 { id: 'all', label: 'All' },
                 { id: 'macos', label: 'Mac' },
                 { id: 'windows', label: 'Windows' },
-                { id: 'chrome', label: 'Browser' }
+                { id: 'chrome', label: 'Browser' },
+                { id: 'phone', label: 'Phone' }
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -431,7 +440,11 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
             {[...events]
               .reverse()
               .filter((ev) => {
-                if (sourceFilter !== 'all' && ev.source !== sourceFilter) return false;
+                if (sourceFilter === 'phone') {
+                  if (ev.source !== 'phone' && ev.source !== 'android') return false;
+                } else if (sourceFilter !== 'all' && ev.source !== sourceFilter) {
+                  return false;
+                }
                 if (!eventSearch.trim()) return true;
                 const q = eventSearch.toLowerCase();
                 return `${ev.app || ''} ${ev.domain || ''} ${ev.title || ''}`.toLowerCase().includes(q);
@@ -454,7 +467,7 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                       <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                         ev.source === 'chrome'
                           ? 'bg-cyan-500/15 text-cyan-300'
-                          : ev.source === 'android'
+                          : ev.source === 'phone' || ev.source === 'android'
                           ? 'bg-emerald-500/15 text-emerald-300'
                           : ev.source === 'windows'
                           ? 'bg-sky-500/15 text-sky-300'
@@ -462,8 +475,8 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
                       }`}>
                         {ev.source === 'chrome'
                           ? 'Browser'
-                          : ev.source === 'android'
-                          ? 'Pixel'
+                          : ev.source === 'phone' || ev.source === 'android'
+                          ? 'Phone'
                           : ev.source === 'windows'
                           ? 'Windows'
                           : 'Mac'}

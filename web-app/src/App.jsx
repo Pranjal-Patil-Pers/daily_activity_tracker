@@ -198,7 +198,11 @@ export default function App() {
               const combinedEvents = Array.from(byId.values()).sort(
                 (a, b) => new Date(a.startTime) - new Date(b.startTime)
               );
-              mergedDays[dKey] = { ...mergedDays[dKey], activityEvents: combinedEvents };
+              mergedDays[dKey] = {
+                ...mergedDays[dKey],
+                ...(rDay.phoneStats ? { phoneStats: rDay.phoneStats } : {}),
+                activityEvents: combinedEvents
+              };
             } else {
               mergedDays[dKey] = rDay;
             }
