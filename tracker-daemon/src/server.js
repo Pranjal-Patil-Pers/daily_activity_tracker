@@ -95,6 +95,7 @@ const server = http.createServer(async (req, res) => {
         hostname: os.hostname(),
         today: getLocalDateString(),
         currentActivity: store.currentActivity,
+        driveMirror: store.driveMirror.getStatus(),
         updatedAt: store.data.updatedAt
       });
     }
@@ -194,6 +195,15 @@ const watcher =
       })
     : { stop() {} };
 
+// Background Google Drive for Desktop peer sync (merges device-macos.json <-> device-windows.json every 30s)
+const mirrorTimer = setInterval(() => {
+  try {
+    store.syncWithDriveMirror();
+  } catch (err) {
+    console.error('[DayPulse] Drive mirror sync error:', err.message);
+  }
+}, 30000);
+
 server.listen(PORT, HOST, () => {
   console.log(`[DayPulse] Tracker daemon running at http://${HOST}:${PORT}`);
   const modeLabel =
@@ -203,11 +213,16 @@ server.listen(PORT, HOST, () => {
       ? 'Native macOS window + AFK watcher active (5s interval)'
       : 'API & Chrome extension mode (no OS watcher on this platform)';
   console.log(`[DayPulse] ${modeLabel}`);
+  const mirrorStatus = store.driveMirror.getStatus();
+  if (mirrorStatus.active) {
+    console.log(`[DayPulse] Google Drive Desktop auto-sync active: ${mirrorStatus.path} (${mirrorStatus.deviceFile})`);
+  }
 });
 
 function shutdown() {
+  clearInterval(mirrorTimer);
   watcher.stop();
-  store.saveNow();
+  store.saveNow({ forceMirror: true });
   server.close(() => process.exit(0));
 }
 

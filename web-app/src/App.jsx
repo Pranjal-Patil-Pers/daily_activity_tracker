@@ -183,12 +183,22 @@ export default function App() {
       const [remote, health] = await Promise.all([fetchFromDaemon(), fetchDaemonHealth()]);
       if (!active) return;
       if (remote && remote.days) {
-        // Merge only live activityEvents & new todos from daemon so in-progress edits are never clobbered
+        // Merge live activityEvents (union by id so Drive-pulled cross-device events are never clobbered) & new todos
         setData((prev) => {
           const mergedDays = { ...(prev.days || {}) };
           for (const [dKey, rDay] of Object.entries(remote.days)) {
             if (mergedDays[dKey]) {
-              mergedDays[dKey] = { ...mergedDays[dKey], activityEvents: rDay.activityEvents || [] };
+              const byId = new Map();
+              for (const ev of mergedDays[dKey].activityEvents || []) {
+                byId.set(ev.id || `${ev.source}-${ev.startTime}-${ev.app}`, ev);
+              }
+              for (const ev of rDay.activityEvents || []) {
+                byId.set(ev.id || `${ev.source}-${ev.startTime}-${ev.app}`, ev);
+              }
+              const combinedEvents = Array.from(byId.values()).sort(
+                (a, b) => new Date(a.startTime) - new Date(b.startTime)
+              );
+              mergedDays[dKey] = { ...mergedDays[dKey], activityEvents: combinedEvents };
             } else {
               mergedDays[dKey] = rDay;
             }
@@ -503,7 +513,9 @@ export default function App() {
                   {readOnly
                     ? 'Accountability Read-Only'
                     : daemonOnline
-                    ? `${daemonHealth?.platform === 'win32' ? 'Windows' : 'Mac'} Tracker Live`
+                    ? `${daemonHealth?.platform === 'win32' ? 'Windows' : 'Mac'} Tracker Live${
+                        daemonHealth?.driveMirror?.active ? ' · Drive Auto-Sync' : ''
+                      }`
                     : 'Standalone / PWA Mode'}
                 </span>
               </div>

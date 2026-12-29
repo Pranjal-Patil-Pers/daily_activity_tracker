@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createSeedData } from './seedData.js';
 import { categorizeActivity, extractDomain } from './categorizer.js';
 import { exportToMarkdown } from './markdownExporter.js';
+import { DriveMirrorSync } from './driveMirror.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../data');
@@ -29,6 +30,7 @@ export class DayPulseStore {
     this.lastBrowserHeartbeatAt = 0;
     this.currentActivity = null;
     this.saveTimer = null;
+    this.driveMirror = new DriveMirrorSync();
     this.load();
   }
 
@@ -47,6 +49,8 @@ export class DayPulseStore {
       this.saveNow();
     }
     this.ensureDay(getLocalDateString());
+    // Immediately pull any peer device files from Google Drive for Desktop & publish our device file
+    this.syncWithDriveMirror({ forceWrite: true });
   }
 
   ensureDay(dateStr) {
@@ -84,7 +88,7 @@ export class DayPulseStore {
     }, 1000);
   }
 
-  saveNow() {
+  saveNow({ forceMirror = false } = {}) {
     this.data.updatedAt = new Date().toISOString();
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const jsonStr = JSON.stringify(this.data, null, 2);
@@ -92,17 +96,24 @@ export class DayPulseStore {
     fs.writeFileSync(DATA_FILE, jsonStr, 'utf8');
     fs.writeFileSync(MARKDOWN_FILE, mdStr, 'utf8');
 
-    // Also mirror to local Google Drive Desktop folder if configured
-    const mirrorPath = this.data.syncConfig?.localDriveMirrorPath;
-    if (mirrorPath && fs.existsSync(mirrorPath)) {
-      try {
-        fs.writeFileSync(path.join(mirrorPath, 'daypulse-data.json'), jsonStr, 'utf8');
-        fs.writeFileSync(path.join(mirrorPath, 'Daily Activity & Habit Log.md'), mdStr, 'utf8');
-        this.data.syncConfig.lastSyncedAt = new Date().toISOString();
-      } catch (err) {
-        console.error('[DayPulse] Failed mirroring to local Drive folder:', err.message);
-      }
+    // Conflict-free per-device mirror to Google Drive for Desktop (e.g. device-macos.json / device-windows.json)
+    if (this.driveMirror.writeLocalDevice(this.data, { force: forceMirror })) {
+      if (!this.data.syncConfig) this.data.syncConfig = {};
+      this.data.syncConfig.lastSyncedAt = new Date().toISOString();
     }
+  }
+
+  syncWithDriveMirror({ forceWrite = false } = {}) {
+    const { changed, merged } = this.driveMirror.pullPeers(this.data);
+    if (changed) {
+      this.data = merged;
+      this.saveNow({ forceMirror: true });
+      return { changed: true, mirror: this.driveMirror.getStatus() };
+    }
+    if (forceWrite) {
+      this.driveMirror.writeLocalDevice(this.data, { force: true });
+    }
+    return { changed: false, mirror: this.driveMirror.getStatus() };
   }
 
   replaceAll(newData) {
@@ -111,7 +122,7 @@ export class DayPulseStore {
       ...newData,
       updatedAt: new Date().toISOString()
     };
-    this.saveNow();
+    this.saveNow({ forceMirror: true });
     return this.data;
   }
 
