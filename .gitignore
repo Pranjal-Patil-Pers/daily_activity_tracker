@@ -1,5 +1,6 @@
 node_modules/
 .DS_Store
+PRIVATE_SETUP.md
 web-app/dist/
 web-app/.env
 web-app/.env.local
