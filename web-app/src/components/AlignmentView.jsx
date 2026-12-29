@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useRef } from 'react';
 import {
   Activity, Monitor, Globe, Smartphone, Laptop, Sparkles, AlertTriangle,
-  CheckCircle, Tag, ZoomIn, ZoomOut, Clock, Crosshair, X, ChevronLeft, ChevronRight
+  CheckCircle, Tag, ZoomIn, ZoomOut, Crosshair, X, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { CATEGORY_META, MOOD_OPTIONS, formatMinutes } from '../data/defaultSeed.js';
 
@@ -401,19 +401,8 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
             </div>
           </div>
 
-          {/* Check Timestamp + AFK Toggle */}
+          {/* AFK Toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
-              <Clock className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Check time:</span>
-              <input
-                type="time"
-                value={pinnedMins !== null ? minutesToHHMM(pinnedMins) : ''}
-                onChange={(e) => e.target.value && jumpToTimestamp(e.target.value)}
-                aria-label="Check activity at timestamp"
-                className="bg-[#131722] border border-slate-700 rounded-lg px-2 py-0.5 text-xs font-mono text-white focus:outline-none focus:border-indigo-500"
-              />
-            </label>
             <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
               <input
                 type="checkbox"
