@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Activity, Monitor, Globe, Smartphone, Laptop, Sparkles, AlertTriangle, CheckCircle, Tag } from 'lucide-react';
+import React, { useMemo, useState, useRef } from 'react';
+import {
+  Activity, Monitor, Globe, Smartphone, Laptop, Sparkles, AlertTriangle,
+  CheckCircle, Tag, ZoomIn, ZoomOut, Clock, Crosshair, X, ChevronLeft, ChevronRight
+} from 'lucide-react';
 import { CATEGORY_META, MOOD_OPTIONS, formatMinutes } from '../data/defaultSeed.js';
 
 function timeStrToMinutes(t) {
@@ -12,11 +15,40 @@ function timeStrToMinutes(t) {
 function isoToMinutes(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  return d.getHours() * 60 + d.getMinutes();
+  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
 }
 
-const DAY_START_MIN = 6 * 60; // 06:00
-const DAY_END_MIN = 23 * 60;  // 23:00
+function minutesToHHMM(mins) {
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function formatIsoClock(iso, withSeconds = false) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (!withSeconds) return `${hh}:${mm}`;
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function isAfkEvent(ev) {
+  return ev?.app === 'AFK' || (ev?.title || '').startsWith('Away from keyboard');
+}
+
+function sourceBadgeInfo(source) {
+  if (source === 'chrome') return { label: 'Browser', cls: 'bg-cyan-500/15 text-cyan-300' };
+  if (source === 'phone' || source === 'android') return { label: 'Phone', cls: 'bg-emerald-500/15 text-emerald-300' };
+  if (source === 'windows') return { label: 'Windows', cls: 'bg-sky-500/15 text-sky-300' };
+  return { label: 'Mac', cls: 'bg-purple-500/15 text-purple-300' };
+}
+
+const ZOOM_LEVELS = [1, 2, 4, 8];
+const DAY_START_MIN = 0;       // 00:00
+const DAY_END_MIN = 24 * 60;   // 24:00
 const DAY_SPAN_MIN = DAY_END_MIN - DAY_START_MIN;
 
 function pctOffset(mins) {
@@ -26,6 +58,15 @@ function pctOffset(mins) {
 export default function AlignmentView({ data, selectedDate, daemonHealth, onRetagTarget, onRetagEvent, readOnly = false }) {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [eventSearch, setEventSearch] = useState('');
+
+  // Interactive Timeline state: zoom, hover crosshair, pinned timestamp inspector, AFK toggle
+  const [zoom, setZoom] = useState(1);
+  const [hideTimelineAfk, setHideTimelineAfk] = useState(true);
+  const [hoverMins, setHoverMins] = useState(null);
+  const [hoverEvent, setHoverEvent] = useState(null);
+  const [pinnedMins, setPinnedMins] = useState(null);
+  const timelineScrollRef = useRef(null);
+
   const day = data.days[selectedDate];
   const schedule = data.goals?.scheduleTemplate || [];
   const events = day.activityEvents || [];
@@ -102,7 +143,117 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
     });
   }, [checkIns, events]);
 
-  const hours = [6, 8, 10, 12, 14, 16, 18, 20, 22];
+  // Dynamic hour/sub-hour tick marks based on zoom level
+  const timelineTicks = useMemo(() => {
+    const stepMins = zoom >= 8 ? 15 : zoom >= 4 ? 30 : zoom >= 2 ? 60 : 120;
+    const list = [];
+    for (let m = DAY_START_MIN; m <= DAY_END_MIN; m += stepMins) {
+      if (m === DAY_END_MIN) continue;
+      list.push(m);
+    }
+    return list;
+  }, [zoom]);
+
+  const timelineEvents = useMemo(() => {
+    const base = hideTimelineAfk ? events.filter((ev) => !isAfkEvent(ev)) : events;
+    // Render AFK underneath active sessions so AFK never blocks hovering real apps
+    return [...base].sort((a, b) => Number(isAfkEvent(b)) - Number(isAfkEvent(a)));
+  }, [events, hideTimelineAfk]);
+
+  const scrollTimelineToMins = (targetMins, targetZoom = zoom) => {
+    requestAnimationFrame(() => {
+      const scroller = timelineScrollRef.current;
+      if (!scroller) return;
+      const totalWidth = scroller.clientWidth * targetZoom;
+      const targetPx = (pctOffset(targetMins) / 100) * totalWidth;
+      scroller.scrollTo({
+        left: Math.max(0, targetPx - scroller.clientWidth / 2),
+        behavior: 'smooth'
+      });
+    });
+  };
+
+  const applyZoom = (nextZoom, focusMins = pinnedMins ?? hoverMins ?? 12 * 60) => {
+    const clamped = Math.max(1, Math.min(8, nextZoom));
+    setZoom(clamped);
+    if (clamped > 1) {
+      scrollTimelineToMins(focusMins, clamped);
+    }
+  };
+
+  const jumpToTimestamp = (hhmm) => {
+    const mins = timeStrToMinutes(hhmm);
+    if (mins === null) return;
+    setPinnedMins(mins);
+    const nextZoom = zoom < 4 ? 4 : zoom;
+    setZoom(nextZoom);
+    scrollTimelineToMins(mins, nextZoom);
+  };
+
+  const handleTimelinePointerMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const mins = DAY_START_MIN + ratio * DAY_SPAN_MIN;
+    setHoverMins(mins);
+  };
+
+  const handleTimelineClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const mins = Math.round(DAY_START_MIN + ratio * DAY_SPAN_MIN);
+    setPinnedMins(mins);
+  };
+
+  const activeInspectMins = pinnedMins !== null ? pinnedMins : hoverMins;
+
+  const inspectedSnapshot = useMemo(() => {
+    if (activeInspectMins === null) return null;
+    const exactEvents = events
+      .filter((ev) => {
+        const s = isoToMinutes(ev.startTime);
+        const e = isoToMinutes(ev.endTime);
+        if (s === null || e === null) return false;
+        const pad = zoom <= 1 ? 2 : 0.5;
+        return activeInspectMins >= s - pad && activeInspectMins <= Math.max(e, s + 0.5) + pad;
+      })
+      .sort((a, b) => Number(isAfkEvent(a)) - Number(isAfkEvent(b)) || b.durationSec - a.durationSec);
+
+    const nearbyEvents =
+      exactEvents.length > 0
+        ? []
+        : events
+            .filter((ev) => {
+              if (hideTimelineAfk && isAfkEvent(ev)) return false;
+              const s = isoToMinutes(ev.startTime);
+              const e = isoToMinutes(ev.endTime);
+              if (s === null || e === null) return false;
+              return Math.min(Math.abs(activeInspectMins - s), Math.abs(activeInspectMins - e)) <= 10;
+            })
+            .slice(0, 6);
+
+    const plannedBlock = schedule.find((b) => {
+      const s = timeStrToMinutes(b.start);
+      const e = timeStrToMinutes(b.end);
+      return s !== null && e !== null && activeInspectMins >= s && activeInspectMins <= e;
+    });
+
+    const overlappingCheckIns = checkIns.filter((ci) => {
+      const s = timeStrToMinutes(ci.startTime);
+      const e = timeStrToMinutes(ci.endTime) || (s !== null ? s + 30 : null);
+      return s !== null && e !== null && activeInspectMins >= s && activeInspectMins <= e;
+    });
+
+    return {
+      mins: activeInspectMins,
+      hhmm: minutesToHHMM(activeInspectMins),
+      exactEvents,
+      nearbyEvents,
+      plannedBlock,
+      overlappingCheckIns
+    };
+  }, [activeInspectMins, events, schedule, checkIns, zoom, hideTimelineAfk]);
 
   return (
     <div className="space-y-6">
@@ -162,15 +313,15 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
         </div>
       </div>
 
-      {/* 3-Track Aligned Day Timeline */}
+      {/* 3-Track Aligned Day Timeline (Interactive Zoom + Hover Crosshair + Timestamp Inspector) */}
       <div className="bg-[#131722] border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-white">
               Schedule vs. Manual Check-Ins vs. Auto-Tracked Activity ({selectedDate})
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              See exactly how your planned schedule, emotional state, and actual Mac/Chrome usage line up hour by hour.
+              Hover anywhere to scrub timestamps, click to pin &amp; inspect, or zoom in to see minute-by-minute activity.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-[11px]">
@@ -183,98 +334,397 @@ export default function AlignmentView({ data, selectedDate, daemonHealth, onReta
           </div>
         </div>
 
-        {/* Hour Axis */}
-        <div className="relative h-5 border-b border-slate-800">
-          {hours.map((h) => (
-            <span
-              key={h}
-              style={{ left: `${pctOffset(h * 60)}%` }}
-              className="absolute -translate-x-1/2 text-[10px] font-mono text-slate-500"
+        {/* Zoom + Timestamp Jump Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#0b0d14] border border-slate-800/90 rounded-xl px-3 py-2">
+          {/* Zoom Controls */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-400 mr-1">Zoom:</span>
+            <button
+              type="button"
+              disabled={zoom <= 1}
+              onClick={() => {
+                const idx = ZOOM_LEVELS.indexOf(zoom);
+                applyZoom(ZOOM_LEVELS[Math.max(0, idx - 1)]);
+              }}
+              className="p-1 rounded-lg bg-[#131722] border border-slate-700 text-slate-300 hover:text-white disabled:opacity-40 cursor-pointer"
+              title="Zoom out"
+              aria-label="Zoom out"
             >
-              {String(h).padStart(2, '0')}:00
-            </span>
-          ))}
-        </div>
-
-        {/* Track 1: Planned Schedule */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">1. Planned Schedule</div>
-          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
-            {schedule.map((block) => {
-              const s = timeStrToMinutes(block.start);
-              const e = timeStrToMinutes(block.end);
-              if (s === null || e === null) return null;
-              const left = pctOffset(s);
-              const width = Math.max(1.5, pctOffset(e) - left);
-              const color = CATEGORY_META[block.category]?.color || '#64748b';
-              return (
-                <div
-                  key={block.id}
-                  title={`${block.start}–${block.end}: ${block.title}`}
-                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: `${color}30`, borderColor: color }}
-                  className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center overflow-hidden"
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <div className="inline-flex items-center bg-[#131722] border border-slate-800 rounded-lg p-0.5 text-[11px]">
+              {ZOOM_LEVELS.map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => applyZoom(z)}
+                  className={`px-2 py-0.5 rounded-md font-mono cursor-pointer transition ${
+                    zoom === z ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  }`}
                 >
-                  <span className="text-[10px] text-slate-100 truncate">{block.title}</span>
-                </div>
-              );
-            })}
+                  {z}×
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={zoom >= 8}
+              onClick={() => {
+                const idx = ZOOM_LEVELS.indexOf(zoom);
+                applyZoom(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, idx + 1)]);
+              }}
+              className="p-1 rounded-lg bg-[#131722] border border-slate-700 text-slate-300 hover:text-white disabled:opacity-40 cursor-pointer"
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="hidden md:flex items-center gap-1 ml-2">
+              {[
+                { label: 'Morning', mins: 9 * 60 },
+                { label: 'Afternoon', mins: 15 * 60 },
+                { label: 'Evening', mins: 20 * 60 }
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setZoom(4);
+                    scrollTimelineToMins(preset.mins, 4);
+                  }}
+                  className="px-2 py-0.5 rounded-md text-[11px] bg-[#131722] border border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700 cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Check Timestamp + AFK Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+              <Clock className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Check time:</span>
+              <input
+                type="time"
+                value={pinnedMins !== null ? minutesToHHMM(pinnedMins) : ''}
+                onChange={(e) => e.target.value && jumpToTimestamp(e.target.value)}
+                aria-label="Check activity at timestamp"
+                className="bg-[#131722] border border-slate-700 rounded-lg px-2 py-0.5 text-xs font-mono text-white focus:outline-none focus:border-indigo-500"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hideTimelineAfk}
+                onChange={(e) => setHideTimelineAfk(e.target.checked)}
+                className="rounded border-slate-700 bg-[#131722] accent-indigo-500"
+              />
+              Hide AFK
+            </label>
           </div>
         </div>
 
-        {/* Track 2: Manual Check-Ins & Mood */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">2. Manual Check-Ins & Mood</div>
-          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
-            {checkIns.map((ci) => {
-              const s = timeStrToMinutes(ci.startTime);
-              const e = timeStrToMinutes(ci.endTime) || (s !== null ? s + 30 : null);
-              if (s === null || e === null) return null;
-              const left = pctOffset(s);
-              const width = Math.max(2, pctOffset(e) - left);
-              const moodObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
-              return (
+        {/* Scrollable & Zoomable 3-Track Canvas */}
+        <div ref={timelineScrollRef} className="overflow-x-auto pb-1">
+          <div
+            style={{ width: `${zoom * 100}%`, minWidth: '100%' }}
+            onMouseMove={handleTimelinePointerMove}
+            onMouseLeave={() => {
+              setHoverMins(null);
+              setHoverEvent(null);
+            }}
+            onClick={handleTimelineClick}
+            onWheel={(e) => {
+              if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                const idx = ZOOM_LEVELS.indexOf(zoom);
+                if (e.deltaY < 0 && idx < ZOOM_LEVELS.length - 1) applyZoom(ZOOM_LEVELS[idx + 1]);
+                if (e.deltaY > 0 && idx > 0) applyZoom(ZOOM_LEVELS[idx - 1]);
+              }
+            }}
+            className="relative space-y-3 select-none cursor-crosshair"
+          >
+            {/* Hover Crosshair Line */}
+            {hoverMins !== null && (
+              <div
+                style={{ left: `${pctOffset(hoverMins)}%` }}
+                className="pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-indigo-400/80"
+              >
+                <span className="absolute -top-0.5 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow">
+                  {minutesToHHMM(hoverMins)}
+                </span>
+              </div>
+            )}
+
+            {/* Pinned Timestamp Marker */}
+            {pinnedMins !== null && (
+              <div
+                style={{ left: `${pctOffset(pinnedMins)}%` }}
+                className="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+              >
+                <span className="absolute -top-0.5 -translate-x-1/2 bg-amber-500 text-slate-950 font-bold text-[10px] font-mono px-1.5 py-0.5 rounded shadow">
+                  {minutesToHHMM(pinnedMins)}
+                </span>
+              </div>
+            )}
+
+            {/* Hour / Sub-Hour Axis */}
+            <div className="relative h-6 border-b border-slate-800 pt-1">
+              {timelineTicks.map((m) => (
                 <div
-                  key={ci.id}
-                  title={`${ci.startTime}${ci.endTime ? `–${ci.endTime}` : ''} [${moodObj.label}]: ${ci.note}`}
-                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: moodObj.bg, borderColor: moodObj.color }}
-                  className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center gap-1 overflow-hidden"
+                  key={m}
+                  style={{ left: `${pctOffset(m)}%` }}
+                  className="absolute top-0 bottom-0 flex flex-col items-center -translate-x-1/2"
                 >
-                  <span className="text-[10px]">{moodObj.emoji}</span>
-                  <span className="text-[10px] text-slate-100 truncate">{moodObj.label}</span>
+                  <span className="text-[10px] font-mono text-slate-500">{minutesToHHMM(m)}</span>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+
+            {/* Track 1: Planned Schedule */}
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-slate-400">1. Planned Schedule</div>
+              <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+                {schedule.map((block) => {
+                  const s = timeStrToMinutes(block.start);
+                  const e = timeStrToMinutes(block.end);
+                  if (s === null || e === null) return null;
+                  const left = pctOffset(s);
+                  const width = Math.max(0.8, pctOffset(e) - left);
+                  const color = CATEGORY_META[block.category]?.color || '#64748b';
+                  return (
+                    <div
+                      key={block.id}
+                      style={{ left: `${left}%`, width: `${width}%`, backgroundColor: `${color}30`, borderColor: color }}
+                      className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center overflow-hidden"
+                    >
+                      <span className="text-[10px] text-slate-100 truncate">{block.title}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Track 2: Manual Check-Ins & Mood */}
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-slate-400">2. Manual Check-Ins &amp; Mood</div>
+              <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+                {checkIns.map((ci) => {
+                  const s = timeStrToMinutes(ci.startTime);
+                  const e = timeStrToMinutes(ci.endTime) || (s !== null ? s + 30 : null);
+                  if (s === null || e === null) return null;
+                  const left = pctOffset(s);
+                  const width = Math.max(1.2, pctOffset(e) - left);
+                  const moodObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
+                  return (
+                    <div
+                      key={ci.id}
+                      style={{ left: `${left}%`, width: `${width}%`, backgroundColor: moodObj.bg, borderColor: moodObj.color }}
+                      className="absolute top-1 bottom-1 rounded-md border px-1.5 flex items-center gap-1 overflow-hidden"
+                    >
+                      <span className="text-[10px]">{moodObj.emoji}</span>
+                      <span className="text-[10px] text-slate-100 truncate">{moodObj.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Track 3: Auto-Tracked Mac, Windows, Browser & Phone Activity */}
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-slate-400">
+                3. Auto-Tracked Multi-Device Activity (Mac, Windows, Browser &amp; Phone — hover or click any time)
+              </div>
+              <div className="relative h-11 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
+                {timelineEvents.map((ev) => {
+                  const s = isoToMinutes(ev.startTime);
+                  const e = isoToMinutes(ev.endTime);
+                  if (s === null || e === null) return null;
+                  const afk = isAfkEvent(ev);
+                  const left = pctOffset(s);
+                  const minWidth = zoom >= 4 ? 0.25 : 0.45;
+                  const width = Math.max(minWidth, pctOffset(e) - left);
+                  const color = CATEGORY_META[ev.category]?.color || '#64748b';
+                  const label = ev.domain || ev.app || 'Active';
+                  const isHovered = hoverEvent?.id === ev.id;
+                  return (
+                    <div
+                      key={ev.id}
+                      onMouseEnter={() => setHoverEvent(ev)}
+                      onMouseLeave={() => setHoverEvent((curr) => (curr?.id === ev.id ? null : curr))}
+                      onClick={(clickEvent) => {
+                        clickEvent.stopPropagation();
+                        setPinnedMins(Math.round(s));
+                      }}
+                      style={{
+                        left: `${left}%`,
+                        width: `${width}%`,
+                        backgroundColor: afk ? `${color}35` : `${color}e0`,
+                        zIndex: isHovered ? 25 : afk ? 1 : 10
+                      }}
+                      className={`absolute ${afk ? 'top-2 bottom-2' : 'top-1 bottom-1'} rounded-md px-1 flex items-center overflow-hidden transition ${
+                        isHovered ? 'ring-2 ring-white brightness-125' : 'hover:brightness-110'
+                      }`}
+                    >
+                      {width * zoom >= 3.2 && (
+                        <span className="text-[10px] font-medium text-white truncate">{label}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Track 3: Auto-Tracked Mac, Windows, Browser & Pixel Activity */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">3. Auto-Tracked Multi-Device Activity (Mac, Windows, Browser & Pixel — hover for details)</div>
-          <div className="relative h-9 bg-[#0b0d14] rounded-xl border border-slate-800/80 overflow-hidden">
-            {events.map((ev) => {
-              const s = isoToMinutes(ev.startTime);
-              const e = isoToMinutes(ev.endTime);
-              if (s === null || e === null) return null;
-              const left = pctOffset(s);
-              const width = Math.max(0.8, pctOffset(e) - left);
-              const color = CATEGORY_META[ev.category]?.color || '#64748b';
-              const label = ev.domain || ev.app || 'Active';
-              const durLabel = ev.durationSec < 60 ? `${ev.durationSec}s` : formatMinutes(ev.durationSec / 60);
-              return (
-                <div
-                  key={ev.id}
-                  title={`${ev.app} — ${ev.title} (${durLabel})`}
-                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: `${color}dd` }}
-                  className="absolute top-1 bottom-1 rounded-md px-1 flex items-center overflow-hidden hover:brightness-110 transition"
-                >
-                  {width >= 3.5 && (
-                    <span className="text-[10px] font-medium text-white truncate">{label}</span>
-                  )}
+        {/* Live Hover Readout OR Pinned Timestamp Inspector Panel */}
+        {inspectedSnapshot ? (
+          <div className="bg-[#0b0d14] border border-indigo-500/35 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <Crosshair className={`w-3.5 h-3.5 ${pinnedMins !== null ? 'text-amber-400' : 'text-indigo-400'}`} />
+                <span className="font-mono font-semibold text-white">{inspectedSnapshot.hhmm}</span>
+                <span className="text-[11px] text-slate-400">
+                  {pinnedMins !== null ? 'Pinned timestamp — click timeline or step ±15m' : 'Live hover — click timeline to pin'}
+                </span>
+              </div>
+              {pinnedMins !== null && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(0, pinnedMins - 15);
+                      setPinnedMins(next);
+                      if (zoom > 1) scrollTimelineToMins(next);
+                    }}
+                    className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#131722] border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3 h-3" /> 15m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.min(24 * 60 - 1, pinnedMins + 15);
+                      setPinnedMins(next);
+                      if (zoom > 1) scrollTimelineToMins(next);
+                    }}
+                    className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#131722] border border-slate-700 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    15m <ChevronRight className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPinnedMins(null)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" /> Clear
+                  </button>
                 </div>
-              );
-            })}
+              )}
+            </div>
+
+            {/* Planned block + Check-in summary at this timestamp */}
+            {(inspectedSnapshot.plannedBlock || inspectedSnapshot.overlappingCheckIns.length > 0) && (
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                {inspectedSnapshot.plannedBlock && (
+                  <span className="bg-slate-800/80 border border-slate-700 text-slate-200 px-2 py-0.5 rounded-md">
+                    Planned: <strong>{inspectedSnapshot.plannedBlock.title}</strong> ({inspectedSnapshot.plannedBlock.start}–{inspectedSnapshot.plannedBlock.end})
+                  </span>
+                )}
+                {inspectedSnapshot.overlappingCheckIns.map((ci) => {
+                  const mObj = MOOD_OPTIONS.find((x) => x.id === ci.mood) || MOOD_OPTIONS[3];
+                  return (
+                    <span
+                      key={ci.id}
+                      style={{ borderColor: mObj.color, backgroundColor: mObj.bg }}
+                      className="border text-slate-100 px-2 py-0.5 rounded-md"
+                    >
+                      {mObj.emoji} {mObj.label}: {ci.note.slice(0, 70)}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Tracked Activities at this timestamp */}
+            {inspectedSnapshot.exactEvents.length > 0 ? (
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                {inspectedSnapshot.exactEvents.map((ev) => {
+                  const meta = CATEGORY_META[ev.category] || CATEGORY_META.other;
+                  const badge = sourceBadgeInfo(ev.source);
+                  const durStr = ev.durationSec < 60 ? `${ev.durationSec}s` : formatMinutes(ev.durationSec / 60);
+                  return (
+                    <div
+                      key={ev.id}
+                      className="bg-[#131722] border border-slate-800 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="font-mono text-[11px] text-indigo-300 shrink-0">
+                          {formatIsoClock(ev.startTime, true)} – {formatIsoClock(ev.endTime, true)}
+                        </span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                        <span className="text-white font-medium truncate">{ev.domain || ev.app}</span>
+                        {ev.title && ev.title !== (ev.domain || ev.app) && (
+                          <span className="text-slate-400 truncate hidden sm:inline">— {ev.title}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-slate-300">{durStr}</span>
+                        {readOnly ? (
+                          <span style={{ color: meta.color }} className="text-[11px]">
+                            {meta.label}
+                          </span>
+                        ) : (
+                          <select
+                            value={ev.category}
+                            onChange={(e) => onRetagEvent && onRetagEvent(ev.id, e.target.value)}
+                            style={{ color: meta.color }}
+                            className="text-[11px] bg-[#0b0d14] border border-slate-700 rounded-md px-1.5 py-0.5 cursor-pointer"
+                          >
+                            {Object.entries(CATEGORY_META).map(([k, m]) => (
+                              <option key={k} value={k} className="bg-[#131722] text-slate-200">
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : inspectedSnapshot.nearbyEvents.length > 0 ? (
+              <div className="text-xs text-slate-400 space-y-1">
+                <div>No exact event at {inspectedSnapshot.hhmm}. Nearby within ±10m:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {inspectedSnapshot.nearbyEvents.map((ev) => (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => jumpToTimestamp(formatIsoClock(ev.startTime))}
+                      className="text-[11px] bg-[#131722] border border-slate-700 hover:border-indigo-500 text-slate-200 px-2 py-0.5 rounded-md cursor-pointer"
+                    >
+                      {formatIsoClock(ev.startTime)} · {ev.domain || ev.app}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                No active tracked events at {inspectedSnapshot.hhmm}
+                {hideTimelineAfk ? ' (uncheck "Hide AFK" to see idle blocks).' : '.'}
+              </p>
+            )}
           </div>
-        </div>
+        ) : (
+          <div className="text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Tip: Hover across the timeline to inspect exact timestamps, click to pin, or use Ctrl+Scroll / Zoom buttons (`1×–8×`).</span>
+          </div>
+        )}
       </div>
 
       {/* Bottom Grid: Mood-Activity Alignment Cards + Top Apps/Websites */}
